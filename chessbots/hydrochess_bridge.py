@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
 
 
 if TYPE_CHECKING:
@@ -30,8 +30,11 @@ class HydroChessResult:
 
 
 class HydroChessBridge:
-    def __init__(self) -> None:
+    def __init__(
+        self, search_icn: Callable[[str, int, int | None], HydroChessResult] | None = None
+    ) -> None:
         self._binary = HYDRO_BINARY
+        self._search_icn = search_icn
 
     def best_move(
         self,
@@ -51,21 +54,34 @@ class HydroChessBridge:
         time_ms_override: int | None = None,
         forbidden_root_moves: Iterable[str] | None = None,
     ) -> HydroChessResult:
+        forbidden = tuple(forbidden_root_moves or ())
+        depth = None
+        time_ms = 0
+        if time_ms_override is not None:
+            time_ms = max(1, time_ms_override)
+        elif config.search_mode == "depth":
+            depth = max(1, depth_override or config.search_depth)
+        else:
+            time_ms = max(1, int(config.engine_time_limit * 1000))
+        icn = self.serialize_state(state)
+        if self._search_icn is not None:
+            if forbidden:
+                raise HydroChessError("Browser HydroChess does not support forbidden root moves.")
+            return self._search_icn(icn, time_ms, depth)
+
         binary = self._ensure_binary()
         command = [str(binary)]
-        for move_text in forbidden_root_moves or ():
+        for move_text in forbidden:
             command.extend(["--forbid-root", move_text])
-        if time_ms_override is not None:
-            command.extend(["--time-ms", str(max(1, time_ms_override))])
-        elif config.search_mode == "depth":
-            command.extend(["--depth", str(max(1, depth_override or config.search_depth))])
+        if depth is None:
+            command.extend(["--time-ms", str(time_ms)])
         else:
-            command.extend(["--time-ms", str(max(1, int(config.engine_time_limit * 1000)))])
+            command.extend(["--depth", str(depth)])
 
         try:
             completed = subprocess.run(
                 command,
-                input=self.serialize_state(state),
+                input=icn,
                 text=True,
                 capture_output=True,
                 cwd=HYDRO_ROOT,

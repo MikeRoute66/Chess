@@ -1,4 +1,5 @@
 /dist/
+/dist-hydro/
 /.venv/
 /.chatgpt-browser-profile/
 /checkpoints*/

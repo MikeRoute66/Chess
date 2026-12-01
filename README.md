@@ -26,9 +26,10 @@ and the stronger candidates survive tournament play.
 
 The browser edition runs from static files. It includes games against
 browser-based Stockfish, manual model moves in ChatGPT, StockGPT, and AI
-mania, completed-game replay with evaluations, and Alexandria with Human
-and Local Engine players. The desktop launcher is still needed for native
-HydroChess, the GGUF models in `C:\llama`, MCP, and training.
+mania, completed-game replay with evaluations, and Alexandria. The Pages build
+defaults Alexandria's Black side to the modified HydroChess engine, running
+in a browser worker. The desktop launcher supports the native HydroChess CLI,
+the GGUF models in `C:\llama`, MCP, and training.
 
 Build and preview locally from the project directory:
 
@@ -44,6 +45,20 @@ To deploy, push the project source to a GitHub repository, then set
 **Settings ? Pages ? Source** to **GitHub Actions**. Run **Deploy ChessBots
 to Pages** in the **Actions** tab. The workflow builds and uploads `dist`.
 See [GitHub Pages custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+The basic preview uses the local Python engine in Alexandria. To preview
+the HydroChess build, put `wasm-bindgen` 0.2.126 on PATH and run:
+
+```powershell
+python pages/build_hydrochess.py --output dist-hydro
+python pages/build.py --hydrochess dist-hydro
+python -m http.server 8080 --directory dist
+```
+
+The HydroChess build applies `pages/hydrochess.patch` to the pinned upstream
+revision. To build from your locally modified checkout, pass
+`--source vendor/hydrochess` to `pages/build_hydrochess.py`. The deployed
+Alexandria page links to the corresponding engine source archive.
 
 ## Requirements
 

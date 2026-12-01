@@ -21,3 +21,7 @@
   display: block;
   font-size: 0.9rem;
 }
+
+[data-hydrochess] .turn-timer:first-child {
+  display: none;
+}

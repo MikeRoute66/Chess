@@ -1,0 +1,1887 @@
+diff --git a/src/evaluation/insufficient_material.rs b/src/evaluation/insufficient_material.rs
+index 83a4cc7..bca66e7 100644
+--- a/src/evaluation/insufficient_material.rs
++++ b/src/evaluation/insufficient_material.rs
+@@ -919,6 +919,9 @@ fn compute_game_handler(game: &crate::game::GameState) -> bool {
+ ///     R+B vs unpromotable/non-queen-promotable P, R+N vs P) as draws.
+ #[inline]
+ pub fn evaluate_insufficient_material_game_handler(game: &crate::game::GameState) -> bool {
++    if game.variant == Some(crate::Variant::ChessCiv) {
++        return false;
++    }
+     if (game.white_piece_count + game.black_piece_count) >= 6 {
+         return false;
+     }
+@@ -1201,6 +1204,11 @@ mod tests {
+             promotion_types: None,
+             promotions_allowed: None,
+             move_rule_limit: None,
++            pawn_rule: crate::game::PawnRule::Standard,
++            allow_promotion: true,
++            allow_castling: true,
++            allow_en_passant: true,
++            slider_range_cap: None,
+             white_win_condition: crate::game::WinCondition::Checkmate,
+             black_win_condition: crate::game::WinCondition::Checkmate,
+         };
+diff --git a/src/evaluation/mod.rs b/src/evaluation/mod.rs
+index c8ef604..164e072 100644
+--- a/src/evaluation/mod.rs
++++ b/src/evaluation/mod.rs
+@@ -69,11 +69,12 @@ fn compute_mop_up_term(game: &GameState) -> i32 {
+ #[inline]
+ #[cfg(feature = "nnue")]
+ pub fn evaluate(game: &GameState, nnue_state: Option<&crate::nnue::NnueState>) -> i32 {
+-    if insufficient_material::evaluate_insufficient_material(game) {
++    if game.variant != Some(Variant::ChessCiv) && insufficient_material::evaluate_insufficient_material(game) {
+         return 0;
+     }
+     let raw_eval = match game.variant {
+         Some(Variant::Chess) => variants::chess::evaluate(game),
++        Some(Variant::ChessCiv) => variants::chess_civ::evaluate(game),
+         Some(Variant::Obstocean) => variants::obstocean::evaluate(game) + compute_mop_up_term(game),
+         Some(Variant::PawnHorde) => variants::pawn_horde::evaluate(game) + compute_mop_up_term(game),
+         // Add new variants here as they get custom evaluators
+@@ -107,11 +108,12 @@ pub fn evaluate(game: &GameState, nnue_state: Option<&crate::nnue::NnueState>) -
+ #[inline]
+ #[cfg(not(feature = "nnue"))]
+ pub fn evaluate(game: &GameState) -> i32 {
+-    if insufficient_material::evaluate_insufficient_material(game) {
++    if game.variant != Some(Variant::ChessCiv) && insufficient_material::evaluate_insufficient_material(game) {
+         return 0;
+     }
+     let raw_eval = match game.variant {
+         Some(Variant::Chess) => variants::chess::evaluate(game),
++        Some(Variant::ChessCiv) => variants::chess_civ::evaluate(game),
+         Some(Variant::Obstocean) => variants::obstocean::evaluate(game) + compute_mop_up_term(game),
+         Some(Variant::PawnHorde) => variants::pawn_horde::evaluate(game) + compute_mop_up_term(game),
+         // Add new variants here as they get custom evaluators
+diff --git a/src/evaluation/mop_up.rs b/src/evaluation/mop_up.rs
+index 838b39f..6ea0ea0 100644
+--- a/src/evaluation/mop_up.rs
++++ b/src/evaluation/mop_up.rs
+@@ -5,7 +5,7 @@
+ // "cage" it to facilitate checkmate.
+ 
+ use crate::board::{Board, Coordinate, PieceType, PlayerColor};
+-use crate::game::GameState;
++use crate::game::{GameRules, GameState};
+ use crate::moves::{SpatialIndices, is_square_attacked};
+ 
+ /// Threshold for disabling mop-up evaluation if the opponent still has significant material.
+@@ -23,6 +23,7 @@ struct SliderInfo {
+ fn find_bitboard_cage(
+     board: &Board,
+     indices: &SpatialIndices,
++    game_rules: &GameRules,
+     enemy_king: &Coordinate,
+     our_color: PlayerColor,
+ ) -> (bool, u32) {
+@@ -49,7 +50,7 @@ fn find_bitboard_cage(
+             let target = Coordinate::new(abs_x, abs_y);
+ 
+             // If square is attacked or occupied by our piece, it's a "wall"
+-            if is_square_attacked(board, &target, our_color, indices)
++            if is_square_attacked(board, &target, our_color, indices, game_rules)
+                 || board.is_occupied_by_color(abs_x, abs_y, our_color)
+             {
+                 *forbidden_row |= 1 << local_x;
+@@ -839,6 +840,7 @@ fn evaluate_technical_mop_up(
+             &coord,
+             winning_color,
+             &game.spatial_indices,
++            &game.game_rules,
+         ) {
+             protected_count += 1;
+         }
+@@ -1252,6 +1254,7 @@ fn evaluate_mop_up_core(
+         let (bitboard_caged, reached_area) = find_bitboard_cage(
+             &game.board,
+             &game.spatial_indices,
++            &game.game_rules,
+             enemy_king,
+             winning_color,
+         );
+@@ -1642,6 +1645,7 @@ mod tests {
+         let (_is_caged, area) = find_bitboard_cage(
+             &game.board,
+             &game.spatial_indices,
++            &game.game_rules,
+             &enemy_king,
+             PlayerColor::White,
+         );
+diff --git a/src/evaluation/variants/mod.rs b/src/evaluation/variants/mod.rs
+index ea3a8a7..bfb66d8 100644
+--- a/src/evaluation/variants/mod.rs
++++ b/src/evaluation/variants/mod.rs
+@@ -4,5 +4,6 @@
+ // All other variants use base.rs evaluation automatically.
+ 
+ pub mod chess;
++pub mod chess_civ;
+ pub mod obstocean;
+ pub mod pawn_horde;
+diff --git a/src/game.rs b/src/game.rs
+index 31685ee..2e46310 100644
+--- a/src/game.rs
++++ b/src/game.rs
+@@ -103,14 +103,26 @@ impl Default for PromotionRanks {
+     }
+ }
+ 
++#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
++pub enum PawnRule {
++    #[default]
++    Standard,
++    ChessCiv,
++}
++
+ /// Game rules that can vary between chess variants
+-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
++#[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct GameRules {
+     pub promotion_ranks: PromotionRanks,
+     #[serde(skip)]
+     pub promotion_types: Option<Vec<PieceType>>, // Pre-converted promotion piece types (fast)
+     pub promotions_allowed: Option<Vec<String>>, // Piece type codes (only for serialization)
+     pub move_rule_limit: Option<u32>,            // 50-move rule limit in halfmoves (default 100)
++    pub pawn_rule: PawnRule,
++    pub allow_promotion: bool,
++    pub allow_castling: bool,
++    pub allow_en_passant: bool,
++    pub slider_range_cap: Option<i64>,
+     /// Win condition for White: what White must do to beat Black.
+     /// E.g., "checkmate" means White must checkmate Black to win.
+     #[serde(skip)]
+@@ -121,6 +133,24 @@ pub struct GameRules {
+     pub black_win_condition: WinCondition,
+ }
+ 
++impl Default for GameRules {
++    fn default() -> Self {
++        Self {
++            promotion_ranks: PromotionRanks::default(),
++            promotion_types: None,
++            promotions_allowed: None,
++            move_rule_limit: None,
++            pawn_rule: PawnRule::Standard,
++            allow_promotion: true,
++            allow_castling: true,
++            allow_en_passant: true,
++            slider_range_cap: None,
++            white_win_condition: WinCondition::default(),
++            black_win_condition: WinCondition::default(),
++        }
++    }
++}
++
+ impl GameRules {
+     /// Convert promotions_allowed strings to PieceTypes once
+     pub fn init_promotion_types(&mut self) {
+@@ -133,6 +163,23 @@ impl GameRules {
+             );
+         }
+     }
++
++    pub fn apply_variant_defaults(&mut self, variant: Option<Variant>) {
++        match variant {
++            Some(Variant::ChessCiv) => {
++                self.pawn_rule = PawnRule::ChessCiv;
++                self.allow_promotion = false;
++                self.allow_castling = false;
++                self.allow_en_passant = false;
++                self.slider_range_cap = Some(7);
++                self.promotion_ranks.white.clear();
++                self.promotion_ranks.black.clear();
++                self.promotions_allowed = None;
++                self.promotion_types = None;
++            }
++            _ => {}
++        }
++    }
+ }
+ 
+ /// Entry in move history for repetition detection.
+@@ -323,6 +370,11 @@ pub struct GameState {
+     /// Stores (from, to, piece_type) for each move.
+     #[serde(skip)]
+     pub move_history: Vec<MoveHistoryEntry>,
++    /// Root moves that an external game host has identified as terminal-losing.
++    /// Used by Chess Civ/Alexandria to avoid real-game repetition losses that
++    /// cannot be reconstructed from a snapshot-only ICN position.
++    #[serde(skip)]
++    pub forbidden_root_moves: Vec<(i64, i64, i64, i64)>,
+     /// Search ply distance from last null move.
+     #[serde(skip)]
+     pub plies_from_null: u32,
+@@ -413,6 +465,7 @@ impl GameState {
+             checkers_count_white: 0,
+             checkers_count_black: 0,
+             move_history: Vec::with_capacity(128),
++            forbidden_root_moves: Vec::new(),
+             plies_from_null: 0,
+             total_phase: 0,
+             white_royal_bonus: 50,
+@@ -475,6 +528,7 @@ impl GameState {
+             checkers_count_white: 0,
+             checkers_count_black: 0,
+             move_history: Vec::with_capacity(128),
++            forbidden_root_moves: Vec::new(),
+             plies_from_null: 0,
+             total_phase: 0,
+             white_royal_bonus: 50,
+@@ -742,17 +796,35 @@ impl GameState {
+                     .insert((tx, ty, PieceType::Knight as u8));
+             }
+             // 2. Pawn Checkers (Black pawns attack downward: y+1)
+-            for dx in [-1, 1] {
+-                let tx = wk.x + dx;
+-                let ty = wk.y + 1;
+-                if let Some(p) = self.board.get_piece(tx, ty)
+-                    && p.color() == PlayerColor::Black
+-                    && p.piece_type() == PieceType::Pawn
+-                {
+-                    self.checkers_count_white += 1;
++            match self.game_rules.pawn_rule {
++                PawnRule::Standard => {
++                    for dx in [-1, 1] {
++                        let tx = wk.x + dx;
++                        let ty = wk.y + 1;
++                        if let Some(p) = self.board.get_piece(tx, ty)
++                            && p.color() == PlayerColor::Black
++                            && p.piece_type() == PieceType::Pawn
++                        {
++                            self.checkers_count_white += 1;
++                        }
++                        self.check_squares_white
++                            .insert((tx, ty, PieceType::Pawn as u8));
++                    }
++                }
++                PawnRule::ChessCiv => {
++                    for (dx, dy) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
++                        let tx = wk.x + dx;
++                        let ty = wk.y + dy;
++                        if let Some(p) = self.board.get_piece(tx, ty)
++                            && p.color() == PlayerColor::Black
++                            && p.piece_type() == PieceType::Pawn
++                        {
++                            self.checkers_count_white += 1;
++                        }
++                        self.check_squares_white
++                            .insert((tx, ty, PieceType::Pawn as u8));
++                    }
+                 }
+-                self.check_squares_white
+-                    .insert((tx, ty, PieceType::Pawn as u8));
+             }
+ 
+             // 3. Slider Rays (Sliders & Pinned pieces)
+@@ -823,17 +895,35 @@ impl GameState {
+                     .insert((tx, ty, PieceType::Knight as u8));
+             }
+             // 2. Pawn Checkers (White pawns attack upward: y-1)
+-            for dx in [-1, 1] {
+-                let tx = bk.x + dx;
+-                let ty = bk.y - 1;
+-                if let Some(p) = self.board.get_piece(tx, ty)
+-                    && p.color() == PlayerColor::White
+-                    && p.piece_type() == PieceType::Pawn
+-                {
+-                    self.checkers_count_black += 1;
++            match self.game_rules.pawn_rule {
++                PawnRule::Standard => {
++                    for dx in [-1, 1] {
++                        let tx = bk.x + dx;
++                        let ty = bk.y - 1;
++                        if let Some(p) = self.board.get_piece(tx, ty)
++                            && p.color() == PlayerColor::White
++                            && p.piece_type() == PieceType::Pawn
++                        {
++                            self.checkers_count_black += 1;
++                        }
++                        self.check_squares_black
++                            .insert((tx, ty, PieceType::Pawn as u8));
++                    }
++                }
++                PawnRule::ChessCiv => {
++                    for (dx, dy) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
++                        let tx = bk.x + dx;
++                        let ty = bk.y + dy;
++                        if let Some(p) = self.board.get_piece(tx, ty)
++                            && p.color() == PlayerColor::White
++                            && p.piece_type() == PieceType::Pawn
++                        {
++                            self.checkers_count_black += 1;
++                        }
++                        self.check_squares_black
++                            .insert((tx, ty, PieceType::Pawn as u8));
++                    }
+                 }
+-                self.check_squares_black
+-                    .insert((tx, ty, PieceType::Pawn as u8));
+             }
+ 
+             // 3. Slider Rays (Sliders & Pinned pieces)
+@@ -1278,6 +1368,18 @@ impl GameState {
+         !opponent_win_condition.requires_check_evasion()
+     }
+ 
++    /// Returns true if this side started the game with at least one royal piece.
++    /// Variants or positions that begin without royals should not be scored as
++    /// checkmate losses just because their move tree reaches a kingless state.
++    #[inline]
++    pub fn side_started_with_royal(&self, color: PlayerColor) -> bool {
++        match color {
++            PlayerColor::White => self.starting_white_royals > 0,
++            PlayerColor::Black => self.starting_black_royals > 0,
++            PlayerColor::Neutral => false,
++        }
++    }
++
+     /// Check if the side-to-move has lost by royal capture.
+     /// This is only relevant for RoyalCapture and AllRoyalsCaptured win conditions.
+     /// Returns true if the opponent (who just moved) has captured all required royals.
+@@ -1332,6 +1434,12 @@ impl GameState {
+         self.repetition != 0 && self.repetition < (ply as i32)
+     }
+ 
++    /// Chess Civ treats repetition as an immediate loss for white rather than a draw.
++    #[inline]
++    pub fn is_chess_civ_repetition_loss(&self, ply: usize) -> bool {
++        self.variant == Some(crate::Variant::ChessCiv) && self.is_repetition(ply)
++    }
++
+     /// Check if we have an upcoming move that draws by repetition.
+     #[inline]
+     pub fn upcoming_repetition(&self, ply: usize) -> bool {
+@@ -1471,6 +1579,10 @@ impl GameState {
+             }
+         }
+ 
++        if self.variant == Some(crate::Variant::ChessCiv) {
++            return false;
++        }
++
+         self.is_repetition(ply)
+     }
+ 
+@@ -1792,6 +1904,7 @@ impl GameState {
+                     &m.to,
+                     self.turn.opponent(),
+                     &self.spatial_indices,
++                    &self.game_rules,
+                 ) {
+                     illegal = true;
+                 }
+@@ -1850,6 +1963,7 @@ impl GameState {
+                 &pos,
+                 their_color,
+                 &self.spatial_indices,
++                &self.game_rules,
+             ) {
+                 kings_in_check.push(pos);
+             } else {
+@@ -1862,6 +1976,7 @@ impl GameState {
+                     &pos,
+                     their_color,
+                     &self.spatial_indices,
++                    &self.game_rules,
+                 ) {
+                     kings_in_check.push(pos);
+                 }
+@@ -2770,6 +2885,15 @@ impl GameState {
+                 process_piece(self, Coordinate::new(ax, ay), &p, out);
+             }
+         }
++
++        if let Some(cap) = self.game_rules.slider_range_cap {
++            out.retain(|m| {
++                !matches!(
++                    m.piece.piece_type(),
++                    PieceType::Rook | PieceType::Bishop | PieceType::Queen
++                ) || (m.to.x - m.from.x).abs().max((m.to.y - m.from.y).abs()) <= cap
++            });
++        }
+     }
+ 
+     /// Ultra-fast legality check (C1 Optimization).
+@@ -2871,7 +2995,7 @@ impl GameState {
+         // Fast path: use cached king positions
+         if royals.len() == 1 {
+             let king_pos = royals[0];
+-            if is_square_attacked(&self.board, &king_pos, self.turn, indices) {
++            if is_square_attacked(&self.board, &king_pos, self.turn, indices, &self.game_rules) {
+                 return true;
+             }
+             // For standard variants with just a King, we're done
+@@ -2884,7 +3008,7 @@ impl GameState {
+             }
+         } else {
+             for &king_pos in royals {
+-                if is_square_attacked(&self.board, &king_pos, self.turn, indices) {
++                if is_square_attacked(&self.board, &king_pos, self.turn, indices, &self.game_rules) {
+                     return true;
+                 }
+             }
+@@ -2910,7 +3034,13 @@ impl GameState {
+                 };
+                 if piece.color() == moved_color && piece.piece_type().is_royal() {
+                     let pos = Coordinate::new(*x, *y);
+-                    if is_square_attacked(&self.board, &pos, self.turn, indices) {
++                    if is_square_attacked(
++                        &self.board,
++                        &pos,
++                        self.turn,
++                        indices,
++                        &self.game_rules,
++                    ) {
+                         return true;
+                     }
+                 }
+@@ -2919,7 +3049,13 @@ impl GameState {
+             for (x, y, piece) in self.board.iter() {
+                 if piece.color() == moved_color && piece.piece_type().is_royal() {
+                     let pos = Coordinate::new(x, y);
+-                    if is_square_attacked(&self.board, &pos, self.turn, indices) {
++                    if is_square_attacked(
++                        &self.board,
++                        &pos,
++                        self.turn,
++                        indices,
++                        &self.game_rules,
++                    ) {
+                         return true;
+                     }
+                 }
+@@ -2947,12 +3083,19 @@ impl GameState {
+                 &royals[0],
+                 attacker_color,
+                 &self.spatial_indices,
++                &self.game_rules,
+             );
+         }
+ 
+         // Multiple royals: check each one
+         for pos in royals {
+-            if is_square_attacked(&self.board, pos, attacker_color, &self.spatial_indices) {
++            if is_square_attacked(
++                &self.board,
++                pos,
++                attacker_color,
++                &self.spatial_indices,
++                &self.game_rules,
++            ) {
+                 return true;
+             }
+         }
+@@ -2975,7 +3118,13 @@ impl GameState {
+                 };
+                 if piece.color() == self.turn && piece.piece_type().is_royal() {
+                     let pos = Coordinate::new(*x, *y);
+-                    if is_square_attacked(&self.board, &pos, attacker_color, indices) {
++                    if is_square_attacked(
++                        &self.board,
++                        &pos,
++                        attacker_color,
++                        indices,
++                        &self.game_rules,
++                    ) {
+                         return true;
+                     }
+                 }
+@@ -2984,7 +3133,13 @@ impl GameState {
+             for (x, y, piece) in self.board.iter() {
+                 if piece.color() == self.turn && piece.piece_type().is_royal() {
+                     let pos = Coordinate::new(x, y);
+-                    if is_square_attacked(&self.board, &pos, attacker_color, indices) {
++                    if is_square_attacked(
++                        &self.board,
++                        &pos,
++                        attacker_color,
++                        indices,
++                        &self.game_rules,
++                    ) {
+                         return true;
+                     }
+                 }
+@@ -3479,7 +3634,7 @@ impl GameState {
+ 
+         // Update En Passant state
+         self.en_passant = None;
+-        if piece.piece_type() == PieceType::Pawn {
++        if self.game_rules.allow_en_passant && piece.piece_type() == PieceType::Pawn {
+             let dy = m.to.y - m.from.y;
+             if dy.abs() == 2 {
+                 let ep_y = m.from.y + (dy / 2);
+@@ -4017,6 +4172,7 @@ impl GameState {
+                 .unwrap_or(false)
+         });
+ 
++        self.game_rules.apply_variant_defaults(self.variant);
+         self.game_rules.white_win_condition = WinCondition::select(&wc_list, black_has_royal);
+         self.game_rules.black_win_condition = WinCondition::select(&wc_list, white_has_royal);
+ 
+@@ -4415,6 +4571,7 @@ mod tests {
+             &king_pos,
+             PlayerColor::White,
+             &game.spatial_indices,
++            &game.game_rules,
+         );
+ 
+         assert!(
+@@ -4496,6 +4653,27 @@ mod tests {
+         assert!(!game.is_repetition(5), "Should not detect during null move");
+     }
+ 
++    #[test]
++    fn test_chess_civ_repetition_is_white_loss_not_draw() {
++        let mut game = create_test_game();
++        game.variant = Some(crate::Variant::ChessCiv);
++        game.repetition = -3;
++
++        assert!(game.is_chess_civ_repetition_loss(1));
++        assert!(!game.is_draw(1, false));
++    }
++
++    #[test]
++    fn test_chess_civ_twofold_in_search_is_repetition_loss() {
++        let mut game = create_test_game();
++        game.variant = Some(crate::Variant::ChessCiv);
++        game.repetition = 2;
++
++        assert!(!game.is_chess_civ_repetition_loss(2));
++        assert!(game.is_chess_civ_repetition_loss(3));
++        assert!(!game.is_draw(3, false));
++    }
++
+     // ======================== Null Move Tests ========================
+ 
+     #[test]
+diff --git a/src/lib.rs b/src/lib.rs
+index e6cce01..b6b4779 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -42,6 +42,7 @@ pub enum Variant {
+     Knightline,
+     Obstocean,
+     Chess,
++    ChessCiv,
+     // Custom variant that uses all fairy leapers
+     ScatteredLeapers,
+ }
+@@ -104,6 +105,9 @@ impl Variant {
+             Variant::Chess => {
+                 "w 0/100 1 (8|1) 1,8,1,8 P1,2+|P2,2+|P3,2+|P4,2+|P5,2+|P6,2+|P7,2+|P8,2+|p1,7+|p2,7+|p3,7+|p4,7+|p5,7+|p6,7+|p7,7+|p8,7+|R1,1+|R8,1+|r1,8+|r8,8+|N2,1|N7,1|n2,8|n7,8|B3,1|B6,1|b3,8|b6,8|Q4,1|q4,8|K5,1+|k5,8+"
+             }
++            Variant::ChessCiv => {
++                "[Variant \"ChessCiv\"] w 0/100 1 0,15,0,7 P0,1+|P1,1+|P2,1+|P3,1+|P4,1+|P5,1+|P6,1+|P7,1+|p0,6+|p1,6+|p2,6+|p3,6+|p4,6+|p5,6+|p6,6+|p7,6+|R0,0|N1,0|B2,0|Q3,0|K4,0|B5,0|N6,0|R7,0|r0,7|n1,7|b2,7|q3,7|k4,7|b5,7|n6,7|r7,7"
++            }
+             Variant::ScatteredLeapers => {
+                 "w 0/100 1 (8|1) P1,2+|P2,2+|P3,2+|P4,2+|P5,2+|P7,2+|P8,2+|p1,7+|p2,7+|p3,7+|p4,7+|p5,7+|p6,7+|p7,7+|R1,1+|r1,8+|r8,8+|B3,1|B6,1|b3,8|b6,8|GU2,1|gu2,8|K5,1+|k5,8+|gu7,8|P11,1+|P-2,1+|P-5,0+|P14,0+|p-2,8+|p-5,9+|p11,8+|p14,9+|nr4,9|NR4,0|CA9,-2|ca9,11|ca0,11|ze-3,12|ze12,12|ZE12,-3|GI-5,-6|GI14,-6|gi14,15|gi-5,15|ha-1,14|ha10,14|P6,2+|RO7,-6|p8,7+|ZE-3,-3|CA0,-2|GU7,1|R8,1+|HA10,-5|HA-1,-5|ro7,15"
+             }
+@@ -130,6 +134,7 @@ impl Variant {
+             Variant::Knightline => "Knightline",
+             Variant::Obstocean => "Obstocean",
+             Variant::Chess => "Chess",
++            Variant::ChessCiv => "ChessCiv",
+             Variant::ScatteredLeapers => "Scattered_Leapers",
+         }
+     }
+@@ -155,6 +160,7 @@ impl Variant {
+             "knightline" => Variant::Knightline,
+             "obstocean" => Variant::Obstocean,
+             "chess" => Variant::Chess,
++            "chessciv" | "chess_civ" => Variant::ChessCiv,
+             "scattered_leapers" => Variant::ScatteredLeapers,
+             _ => Variant::Classical, // Default fallback
+         }
+@@ -163,6 +169,7 @@ impl Variant {
+     pub fn get_default_bounds(&self) -> (i64, i64, i64, i64) {
+         match self {
+             Variant::Chess => (1, 8, 1, 8),
++            Variant::ChessCiv => (-1_000_000_000_000_000, 1_000_000_000_000_000, -1_000_000_000_000_000, 1_000_000_000_000_000),
+             Variant::Obstocean => (-6, 15, -3, 12),
+             _ => (
+                 -1_000_000_000_000_000,
+@@ -327,6 +334,10 @@ impl Engine {
+         }
+     }
+ 
++    pub fn set_forbidden_root_moves_native(&mut self, moves: Vec<(i64, i64, i64, i64)>) {
++        self.game.forbidden_root_moves = moves;
++    }
++
+     pub fn set_clock(&mut self, wtime: u64, btime: u64, winc: u64, binc: u64) {
+         self.clock = Some(JsClock {
+             wtime,
+@@ -823,6 +834,7 @@ mod tests {
+             Variant::Knightline,
+             Variant::Obstocean,
+             Variant::Chess,
++            Variant::ChessCiv,
+             Variant::ScatteredLeapers,
+         ]
+     }
+diff --git a/src/moves.rs b/src/moves.rs
+index 759d787..2183d21 100644
+--- a/src/moves.rs
++++ b/src/moves.rs
+@@ -1,5 +1,5 @@
+ use crate::board::{Board, Coordinate, Piece, PieceType, PlayerColor};
+-use crate::game::{EnPassantState, GameRules};
++use crate::game::{EnPassantState, GameRules, PawnRule};
+ use crate::utils::{PRIMES_UNDER_128, is_prime_fast, is_prime_i64};
+ use rustc_hash::{FxHashMap, FxHashSet};
+ use serde::{Deserialize, Serialize};
+@@ -46,6 +46,7 @@ pub struct SlidingMoveContext<'a> {
+     pub from: &'a Coordinate,
+     pub piece: &'a Piece,
+     pub directions: &'a [(i64, i64)],
++    pub game_rules: &'a GameRules,
+     pub indices: &'a SpatialIndices,
+     pub enemy_king_pos: Option<&'a Coordinate>,
+     pub visited_targets: Option<&'a std::cell::RefCell<Vec<(Coordinate, u8)>>>,
+@@ -86,6 +87,32 @@ pub fn get_coord_bounds() -> (i64, i64, i64, i64) {
+     )
+ }
+ 
++const CHESS_CIV_PAWN_QUIET_DIRS: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
++const CHESS_CIV_PAWN_CAPTURE_DIRS: [(i64, i64); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
++
++#[inline(always)]
++fn standard_pawn_direction(color: PlayerColor) -> i64 {
++    match color {
++        PlayerColor::White => 1,
++        PlayerColor::Black => -1,
++        PlayerColor::Neutral => unsafe { std::hint::unreachable_unchecked() },
++    }
++}
++
++#[inline(always)]
++fn slider_cap_for_piece(piece_type: PieceType, game_rules: &GameRules) -> Option<i64> {
++    if matches!(piece_type, PieceType::Rook | PieceType::Bishop | PieceType::Queen) {
++        game_rules.slider_range_cap
++    } else {
++        None
++    }
++}
++
++#[inline(always)]
++fn slider_distance_allowed(piece_type: PieceType, dist: i64, game_rules: &GameRules) -> bool {
++    slider_cap_for_piece(piece_type, game_rules).is_none_or(|cap| dist <= cap)
++}
++
+ /// Generate all pseudo-legal moves for a Knightrider.
+ /// A Knightrider slides like a knight repeated along its direction until blocked or out of bounds.
+ fn generate_knightrider_moves(board: &Board, from: &Coordinate, piece: &Piece) -> MoveList {
+@@ -296,6 +323,10 @@ pub fn is_piece_attacking_square(
+         }
+ 
+         if on_ray {
++            let target_dist = dx.abs().max(dy.abs());
++            if !slider_distance_allowed(pt, target_dist, game_rules) {
++                return false;
++            }
+             // Check fast path for same-tile sliding
+             if let Some(is_clear) = is_path_clear_locally(board, from, to, step_x, step_y) {
+                 return is_clear;
+@@ -303,7 +334,6 @@ pub fn is_piece_attacking_square(
+ 
+             let (closest_dist, _) =
+                 find_blocker_via_indices(board, from, step_x, step_y, indices, our_color);
+-            let target_dist = dx.abs().max(dy.abs());
+             return target_dist <= closest_dist;
+         }
+     }
+@@ -316,16 +346,25 @@ pub fn is_piece_attacking_square(
+             return (dx == 1 && dy == 2) || (dx == 2 && dy == 1);
+         }
+         PieceType::Pawn => {
+-            let direction = if our_color == PlayerColor::White {
+-                1
+-            } else {
+-                -1
++            let dx = (to.x - from.x).abs();
++            let dy = (to.y - from.y).abs();
++            return match game_rules.pawn_rule {
++                PawnRule::Standard => {
++                    let direction = standard_pawn_direction(our_color);
++                    (to.y - from.y) == direction && dx == 1
++                }
++                PawnRule::ChessCiv => dx == 1 && dy == 1,
+             };
+-            let dy = to.y - from.y;
++        }
++        PieceType::King => {
+             let dx = (to.x - from.x).abs();
+-            return dy == direction && dx == 1;
++            let dy = (to.y - from.y).abs();
++            return dx <= 1
++                && dy <= 1
++                && (dx != 0 || dy != 0)
++                && (!is_chess_civ_king_boundary(from, to, game_rules));
+         }
+-        PieceType::King | PieceType::Guard => {
++        PieceType::Guard => {
+             let dx = (to.x - from.x).abs();
+             let dy = (to.y - from.y).abs();
+             return dx <= 1 && dy <= 1 && (dx != 0 || dy != 0);
+@@ -875,7 +914,14 @@ fn generate_captures_for_piece(
+         }
+ 
+         // King/Guard/Centaur/RoyalCentaur/Hawk: use compass moves, then filter captures
+-        PieceType::King | PieceType::Guard => {
++        PieceType::King => {
++            if game_rules.pawn_rule == PawnRule::ChessCiv {
++                generate_chess_civ_king_moves_into(board, from, piece, MoveGenType::Captures, out);
++            } else {
++                generate_compass_moves_into(board, from, piece, 1, MoveGenType::Captures, out);
++            }
++        }
++        PieceType::Guard => {
+             generate_compass_moves_into(board, from, piece, 1, MoveGenType::Captures, out);
+         }
+         PieceType::Centaur | PieceType::RoyalCentaur => {
+@@ -889,29 +935,29 @@ fn generate_captures_for_piece(
+ 
+         // Standard sliders and slider-leaper compounds
+         PieceType::Rook => {
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, game_rules, out);
+         }
+         PieceType::Bishop => {
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, game_rules, out);
+         }
+         PieceType::Queen | PieceType::RoyalQueen => {
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, out);
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, game_rules, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, game_rules, out);
+         }
+         PieceType::Chancellor => {
+             // Rook + knight
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, game_rules, out);
+             generate_leaper_moves_into(board, from, piece, 1, 2, MoveGenType::Captures, out);
+         }
+         PieceType::Archbishop => {
+             // Bishop + knight
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, game_rules, out);
+             generate_leaper_moves_into(board, from, piece, 1, 2, MoveGenType::Captures, out);
+         }
+         PieceType::Amazon => {
+             // Queen + knight
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, out);
+-            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 0), (0, 1)], indices, game_rules, out);
++            generate_sliding_capture_moves(board, from, piece, &[(1, 1), (1, -1)], indices, game_rules, out);
+             generate_leaper_moves_into(board, from, piece, 1, 2, MoveGenType::Captures, out);
+         }
+ 
+@@ -969,8 +1015,12 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+             generate_compass_moves_into(board, from, piece, 3, MoveGenType::All, out);
+         }
+         PieceType::King => {
+-            generate_compass_moves_into(board, from, piece, 1, MoveGenType::All, out);
+-            generate_castling_moves_into(board, from, piece, special_rights, indices, out);
++            if game_rules.pawn_rule == PawnRule::ChessCiv {
++                generate_chess_civ_king_moves_into(board, from, piece, MoveGenType::All, out);
++            } else {
++                generate_compass_moves_into(board, from, piece, 1, MoveGenType::All, out);
++            }
++            generate_castling_moves_into(board, from, piece, special_rights, indices, game_rules, out);
+         }
+         PieceType::Guard => {
+             generate_compass_moves_into(board, from, piece, 1, MoveGenType::All, out)
+@@ -982,6 +1032,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -997,6 +1048,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1013,6 +1065,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1026,6 +1079,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1042,6 +1096,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1058,6 +1113,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1075,6 +1131,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1088,6 +1145,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1116,7 +1174,7 @@ pub fn get_pseudo_legal_moves_for_piece_into(
+         PieceType::RoyalCentaur => {
+             generate_compass_moves_into(board, from, piece, 1, MoveGenType::All, out);
+             generate_leaper_moves_into(board, from, piece, 1, 2, MoveGenType::All, out);
+-            generate_castling_moves_into(board, from, piece, special_rights, indices, out);
++            generate_castling_moves_into(board, from, piece, special_rights, indices, game_rules, out);
+         }
+         PieceType::Huygen => {
+             generate_huygen_moves_into(board, from, piece, indices, MoveGenType::All, out)
+@@ -1145,6 +1203,7 @@ pub fn is_square_attacked(
+     target: &Coordinate,
+     attacker_color: PlayerColor,
+     indices: &SpatialIndices,
++    game_rules: &GameRules,
+ ) -> bool {
+     use crate::attacks::*;
+     use crate::tiles::{local_index, masks};
+@@ -1158,8 +1217,6 @@ pub fn is_square_attacked(
+     let neighborhood = board.get_neighborhood(target.x, target.y);
+     let local_idx = local_index(target.x, target.y);
+ 
+-    // Get pawn masks (depends on attacker color)
+-    let pawn_masks = masks::pawn_attacker_masks(is_white);
+     let pawn_type_mask = 1u32 << (PieceType::Pawn as u8);
+ 
+     // SINGLE-PASS: Check all tiles once, checking all leaper+pawn types per tile
+@@ -1172,6 +1229,26 @@ pub fn is_square_attacked(
+         | HAWK_MASK
+         | (1u32 << (PieceType::Pawn as u8));
+ 
++    if game_rules.pawn_rule == PawnRule::ChessCiv {
++        for &(dx, dy) in &CHESS_CIV_PAWN_CAPTURE_DIRS {
++            let x = target.x + dx;
++            let y = target.y + dy;
++            if let Some(piece) = board.get_piece(x, y)
++                && piece.color() == attacker_color
++                && piece.piece_type() == PieceType::Pawn
++            {
++                return true;
++            }
++        }
++    }
++
++    // Get pawn masks (depends on attacker color)
++    let pawn_masks = if game_rules.pawn_rule == PawnRule::Standard {
++        Some(masks::pawn_attacker_masks(is_white))
++    } else {
++        None
++    };
++
+     for n in 0..9 {
+         let Some(tile) = neighborhood[n] else {
+             continue;
+@@ -1197,7 +1274,6 @@ pub fn is_square_attacked(
+             (masks::GIRAFFE_MASKS[local_idx][n], GIRAFFE_MASK),
+             (masks::ZEBRA_MASKS[local_idx][n], ZEBRA_MASK),
+             (masks::HAWK_MASKS[local_idx][n], HAWK_MASK),
+-            (pawn_masks[local_idx][n], pawn_type_mask),
+         ];
+ 
+         for (attack_mask, req_type_mask) in masks_to_check {
+@@ -1215,8 +1291,40 @@ pub fn is_square_attacked(
+ 
+                     let packed = tile.piece[bit_idx];
+                     if packed != 0 {
+-                        let pt = Piece::from_packed(packed).piece_type();
++                        let piece = Piece::from_packed(packed);
++                        let pt = piece.piece_type();
+                         if matches_mask(pt, req_type_mask) {
++                            if game_rules.pawn_rule == PawnRule::ChessCiv && pt == PieceType::King {
++                                let tile_local_x = (bit_idx % 8) as i64;
++                                let tile_local_y = (bit_idx / 8) as i64;
++                                let tile_offset_x = (n % 3) as i64 - 1;
++                                let tile_offset_y = (n / 3) as i64 - 1;
++                                let attacker = Coordinate::new(
++                                    target.x + tile_offset_x * 8 + tile_local_x - (local_idx % 8) as i64,
++                                    target.y + tile_offset_y * 8 + tile_local_y - (local_idx / 8) as i64,
++                                );
++                                if !is_same_board(&attacker, target) {
++                                    continue;
++                                }
++                            }
++                            return true;
++                        }
++                    }
++                }
++            }
++        }
++
++        if let Some(pawn_masks) = pawn_masks {
++            let attack_mask = pawn_masks[local_idx][n];
++            if (type_mask & pawn_type_mask) != 0 {
++                let candidates = occ & attack_mask;
++                if candidates != 0 {
++                    let mut bits = candidates;
++                    while bits != 0 {
++                        let bit_idx = bits.trailing_zeros() as usize;
++                        bits &= bits - 1;
++                        let packed = tile.piece[bit_idx];
++                        if packed != 0 && Piece::from_packed(packed).piece_type() == PieceType::Pawn {
+                             return true;
+                         }
+                     }
+@@ -1234,6 +1342,7 @@ pub fn is_square_attacked(
+         dy: i64,
+         attacker_color: PlayerColor,
+         type_mask: PieceTypeMask,
++        game_rules: &GameRules,
+     ) -> bool {
+         let line_vec = if dx == 0 {
+             indices.cols.get(&target.x)
+@@ -1249,9 +1358,13 @@ pub fn is_square_attacked(
+             let val = if dx == 0 { target.y } else { target.x };
+             let step_dir = if dx == 0 { dy } else { dx };
+ 
+-            if let Some((_, packed)) = vec.find_nearest(val, step_dir) {
++            if let Some((coord, packed)) = vec.find_nearest(val, step_dir) {
+                 let piece = Piece::from_packed(packed);
+-                if piece.color() == attacker_color && matches_mask(piece.piece_type(), type_mask) {
++                let dist = (coord - val).abs();
++                if piece.color() == attacker_color
++                    && matches_mask(piece.piece_type(), type_mask)
++                    && slider_distance_allowed(piece.piece_type(), dist, game_rules)
++                {
+                     return true;
+                 }
+             }
+@@ -1261,14 +1374,14 @@ pub fn is_square_attacked(
+ 
+     // Orthogonal sliders
+     for &(dx, dy) in &ORTHO_DIRS {
+-        if check_slider_ray(indices, target, dx, dy, attacker_color, ORTHO_MASK) {
++        if check_slider_ray(indices, target, dx, dy, attacker_color, ORTHO_MASK, game_rules) {
+             return true;
+         }
+     }
+ 
+     // Diagonal sliders
+     for &(dx, dy) in &DIAG_DIRS {
+-        if check_slider_ray(indices, target, dx, dy, attacker_color, DIAG_MASK) {
++        if check_slider_ray(indices, target, dx, dy, attacker_color, DIAG_MASK, game_rules) {
+             return true;
+         }
+     }
+@@ -1442,11 +1555,10 @@ fn generate_pawn_quiet_promotions(
+     game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+-    let direction = match piece.color() {
+-        PlayerColor::White => 1,
+-        PlayerColor::Black => -1,
+-        PlayerColor::Neutral => unsafe { std::hint::unreachable_unchecked() },
+-    };
++    if !game_rules.allow_promotion || game_rules.pawn_rule == PawnRule::ChessCiv {
++        return;
++    }
++    let direction = standard_pawn_direction(piece.color());
+ 
+     // If board is empty in front, we *might* have a move
+     let to_y = from.y + direction;
+@@ -1508,11 +1620,19 @@ fn generate_pawn_capture_moves(
+     game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+-    let direction = match piece.color() {
+-        PlayerColor::White => 1,
+-        PlayerColor::Black => -1,
+-        PlayerColor::Neutral => unsafe { std::hint::unreachable_unchecked() },
+-    };
++    if game_rules.pawn_rule == PawnRule::ChessCiv {
++        for &(dx, dy) in &CHESS_CIV_PAWN_CAPTURE_DIRS {
++            let capture_x = from.x + dx;
++            let capture_y = from.y + dy;
++            if let Some(target) = board.get_piece(capture_x, capture_y)
++                && is_enemy_piece(&target, piece.color())
++            {
++                out.push(Move::new(*from, Coordinate::new(capture_x, capture_y), *piece));
++            }
++        }
++        return;
++    }
++    let direction = standard_pawn_direction(piece.color());
+ 
+     // Get promotion ranks for this color
+     let ranks = &game_rules.promotion_ranks;
+@@ -1579,7 +1699,8 @@ fn generate_pawn_capture_moves(
+                     );
+                 }
+             }
+-        } else if en_passant
++        } else if game_rules.allow_en_passant
++            && en_passant
+             .as_ref()
+             .is_some_and(|ep| ep.square.x == capture_x && ep.square.y == capture_y)
+         {
+@@ -1602,11 +1723,12 @@ fn generate_castling_moves(
+     piece: &Piece,
+     special_rights: &FxHashSet<Coordinate>,
+     indices: &SpatialIndices,
++    game_rules: &GameRules,
+ ) -> MoveList {
+     let mut moves = MoveList::new();
+ 
+     // King must have special rights to castle
+-    if !special_rights.contains(from) {
++    if !game_rules.allow_castling || !special_rights.contains(from) {
+         return moves;
+     }
+ 
+@@ -1649,9 +1771,9 @@ fn generate_castling_moves(
+                         let pos_2 = Coordinate::new(path_2, from.y);
+ 
+                         {
+-                            if !is_square_attacked(board, from, opponent, indices)
+-                                && !is_square_attacked(board, &pos_1, opponent, indices)
+-                                && !is_square_attacked(board, &pos_2, opponent, indices)
++                            if !is_square_attacked(board, from, opponent, indices, game_rules)
++                                && !is_square_attacked(board, &pos_1, opponent, indices, game_rules)
++                                && !is_square_attacked(board, &pos_2, opponent, indices, game_rules)
+                             {
+                                 let to_x = from.x + (dir * 2);
+                                 let mut castling_move =
+@@ -1691,6 +1813,7 @@ fn generate_sliding_capture_moves(
+     piece: &Piece,
+     directions: &[(i64, i64)],
+     indices: &SpatialIndices,
++    game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+     let our_color = piece.color();
+@@ -1709,6 +1832,9 @@ fn generate_sliding_capture_moves(
+ 
+             // Only add capture if blocker is an enemy piece
+             if closest_dist < i64::MAX && closest_is_enemy {
++                if !slider_distance_allowed(piece.piece_type(), closest_dist, game_rules) {
++                    continue;
++                }
+                 let x = from.x + dx * closest_dist;
+                 let y = from.y + dy * closest_dist;
+                 out.push(Move::new(*from, Coordinate::new(x, y), *piece));
+@@ -1795,9 +1921,13 @@ fn generate_quiets_for_piece(
+ 
+         // King: compass + castling
+         PieceType::King => {
+-            generate_compass_moves_into(board, from, piece, 1, MoveGenType::Quiets, out);
++            if game_rules.pawn_rule == PawnRule::ChessCiv {
++                generate_chess_civ_king_moves_into(board, from, piece, MoveGenType::Quiets, out);
++            } else {
++                generate_compass_moves_into(board, from, piece, 1, MoveGenType::Quiets, out);
++            }
+             // Castling is always a quiet move
+-            let castling = generate_castling_moves(board, from, piece, special_rights, indices);
++            let castling = generate_castling_moves(board, from, piece, special_rights, indices, game_rules);
+             out.extend(castling);
+         }
+         PieceType::Guard => {
+@@ -1810,7 +1940,7 @@ fn generate_quiets_for_piece(
+         PieceType::RoyalCentaur => {
+             generate_compass_moves_into(board, from, piece, 1, MoveGenType::Quiets, out);
+             generate_leaper_moves_into(board, from, piece, 1, 2, MoveGenType::Quiets, out);
+-            let castling = generate_castling_moves(board, from, piece, special_rights, indices);
++            let castling = generate_castling_moves(board, from, piece, special_rights, indices, game_rules);
+             out.extend(castling);
+         }
+         PieceType::Hawk => {
+@@ -1826,6 +1956,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1841,6 +1972,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1857,6 +1989,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1870,6 +2003,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1886,6 +2020,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1899,6 +2034,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1907,7 +2043,7 @@ fn generate_quiets_for_piece(
+                 out,
+             );
+             // Castling support for RoyalQueen
+-            let castling = generate_castling_moves(board, from, piece, special_rights, indices);
++            let castling = generate_castling_moves(board, from, piece, special_rights, indices, game_rules);
+             out.extend(castling);
+         }
+         PieceType::Chancellor => {
+@@ -1918,6 +2054,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1934,6 +2071,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: None,
+@@ -1951,6 +2089,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 0), (0, 1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1964,6 +2103,7 @@ fn generate_quiets_for_piece(
+                     from,
+                     piece,
+                     directions: &[(1, 1), (1, -1)],
++                    game_rules,
+                     indices,
+                     enemy_king_pos,
+                     visited_targets: Some(&visited),
+@@ -1994,11 +2134,24 @@ fn generate_pawn_quiet_moves(
+     game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+-    let direction = match piece.color() {
+-        PlayerColor::White => 1,
+-        PlayerColor::Black => -1,
+-        PlayerColor::Neutral => unsafe { std::hint::unreachable_unchecked() },
+-    };
++    if game_rules.pawn_rule == PawnRule::ChessCiv {
++        for &(dx, dy) in &CHESS_CIV_PAWN_QUIET_DIRS {
++            let to_x = from.x + dx;
++            let to_y = from.y + dy;
++            if board.get_piece(to_x, to_y).is_none() && in_bounds(to_x, to_y) {
++                out.push(Move::new(*from, Coordinate::new(to_x, to_y), *piece));
++                if special_rights.contains(from) {
++                    let to_x_2 = from.x + (2 * dx);
++                    let to_y_2 = from.y + (2 * dy);
++                    if board.get_piece(to_x_2, to_y_2).is_none() && in_bounds(to_x_2, to_y_2) {
++                        out.push(Move::new(*from, Coordinate::new(to_x_2, to_y_2), *piece));
++                    }
++                }
++            }
++        }
++        return;
++    }
++    let direction = standard_pawn_direction(piece.color());
+ 
+     // Get promotion ranks
+     let ranks = &game_rules.promotion_ranks;
+@@ -2171,6 +2324,49 @@ fn generate_compass_moves_into(
+     }
+ }
+ 
++#[inline]
++fn is_same_board(a: &Coordinate, b: &Coordinate) -> bool {
++    a.x.div_euclid(8) == b.x.div_euclid(8) && a.y.div_euclid(8) == b.y.div_euclid(8)
++}
++
++#[inline]
++fn is_chess_civ_king_boundary(from: &Coordinate, to: &Coordinate, game_rules: &GameRules) -> bool {
++    game_rules.pawn_rule == PawnRule::ChessCiv && !is_same_board(from, to)
++}
++
++fn generate_chess_civ_king_moves_into(
++    board: &Board,
++    from: &Coordinate,
++    piece: &Piece,
++    gen_type: MoveGenType,
++    out: &mut MoveList,
++) {
++    let offsets = [
++        (-1, 1),
++        (0, 1),
++        (1, 1),
++        (-1, 0),
++        (1, 0),
++        (-1, -1),
++        (0, -1),
++        (1, -1),
++    ];
++
++    for (dx, dy) in offsets {
++        let to = Coordinate::new(from.x + dx, from.y + dy);
++        if !in_bounds(to.x, to.y) || !is_same_board(from, &to) {
++            continue;
++        }
++        if let Some(target) = board.get_piece(to.x, to.y) {
++            if is_enemy_piece(&target, piece.color()) && gen_type != MoveGenType::Quiets {
++                out.push(Move::new(*from, to, *piece));
++            }
++        } else if gen_type != MoveGenType::Captures {
++            out.push(Move::new(*from, to, *piece));
++        }
++    }
++}
++
+ #[inline]
+ fn ray_border_distance(from: &Coordinate, dir_x: i64, dir_y: i64) -> Option<i64> {
+     if dir_x == 0 && dir_y == 0 {
+@@ -2476,6 +2672,7 @@ fn generate_sliding_moves_impl(
+     let from = ctx.from;
+     let piece = ctx.piece;
+     let directions = ctx.directions;
++    let game_rules = ctx.game_rules;
+     let indices = ctx.indices;
+     let enemy_king_pos = ctx.enemy_king_pos;
+ 
+@@ -2549,6 +2746,13 @@ fn generate_sliding_moves_impl(
+                     _ => 0,
+                 }
+             };
++            let max_dist = if game_rules.slider_range_cap.is_some()
++                && matches!(piece.piece_type(), PieceType::Rook | PieceType::Bishop | PieceType::Queen)
++            {
++                max_dist.min(slider_cap_for_piece(piece.piece_type(), game_rules).unwrap_or(max_dist))
++            } else {
++                max_dist
++            };
+ 
+             if max_dist <= 0 {
+                 continue;
+@@ -3291,11 +3495,33 @@ fn generate_pawn_moves_into(
+     game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+-    let direction = match piece.color() {
+-        PlayerColor::White => 1,
+-        PlayerColor::Black => -1,
+-        PlayerColor::Neutral => unsafe { std::hint::unreachable_unchecked() },
+-    };
++    if game_rules.pawn_rule == PawnRule::ChessCiv {
++        for &(dx, dy) in &CHESS_CIV_PAWN_QUIET_DIRS {
++            let to_x = from.x + dx;
++            let to_y = from.y + dy;
++            if !board.is_occupied(to_x, to_y) && in_bounds(to_x, to_y) {
++                out.push(Move::new(*from, Coordinate::new(to_x, to_y), *piece));
++                if special_rights.contains(from) {
++                    let to_x_2 = from.x + (2 * dx);
++                    let to_y_2 = from.y + (2 * dy);
++                    if !board.is_occupied(to_x_2, to_y_2) && in_bounds(to_x_2, to_y_2) {
++                        out.push(Move::new(*from, Coordinate::new(to_x_2, to_y_2), *piece));
++                    }
++                }
++            }
++        }
++        for &(dx, dy) in &CHESS_CIV_PAWN_CAPTURE_DIRS {
++            let capture_x = from.x + dx;
++            let capture_y = from.y + dy;
++            if let Some(target) = board.get_piece(capture_x, capture_y)
++                && is_enemy_piece(&target, piece.color())
++            {
++                out.push(Move::new(*from, Coordinate::new(capture_x, capture_y), *piece));
++            }
++        }
++        return;
++    }
++    let direction = standard_pawn_direction(piece.color());
+ 
+     // Get promotion ranks for this color
+     let ranks = &game_rules.promotion_ranks;
+@@ -3390,7 +3616,8 @@ fn generate_pawn_moves_into(
+                     promotion_pieces,
+                 );
+             }
+-        } else if en_passant
++        } else if game_rules.allow_en_passant
++            && en_passant
+             .as_ref()
+             .is_some_and(|ep| ep.square.x == capture_x && ep.square.y == capture_y)
+         {
+@@ -3415,9 +3642,10 @@ fn generate_castling_moves_into(
+     piece: &Piece,
+     special_rights: &FxHashSet<Coordinate>,
+     indices: &SpatialIndices,
++    game_rules: &GameRules,
+     out: &mut MoveList,
+ ) {
+-    if !special_rights.contains(from) {
++    if !game_rules.allow_castling || !special_rights.contains(from) {
+         return;
+     }
+ 
+@@ -3449,9 +3677,9 @@ fn generate_castling_moves_into(
+                     let pos_1 = Coordinate::new(from.x + dir, from.y);
+                     let pos_2 = Coordinate::new(from.x + dir * 2, from.y);
+ 
+-                    if !is_square_attacked(board, from, opponent, indices)
+-                        && !is_square_attacked(board, &pos_1, opponent, indices)
+-                        && !is_square_attacked(board, &pos_2, opponent, indices)
++                    if !is_square_attacked(board, from, opponent, indices, game_rules)
++                        && !is_square_attacked(board, &pos_1, opponent, indices, game_rules)
++                        && !is_square_attacked(board, &pos_2, opponent, indices, game_rules)
+                     {
+                         let mut castling_move =
+                             Move::new(*from, Coordinate::new(from.x + dir * 2, from.y), *piece);
+@@ -3922,6 +4150,7 @@ mod tests {
+                     from: &from,
+                     piece: &piece,
+                     directions: ortho,
++                    game_rules: &game.game_rules,
+                     indices: &game.spatial_indices,
+                     enemy_king_pos: None,
+                     visited_targets: None,
+@@ -3954,6 +4183,7 @@ mod tests {
+                     from: &from,
+                     piece: &piece,
+                     directions: diag,
++                    game_rules: &game.game_rules,
+                     indices: &game.spatial_indices,
+                     enemy_king_pos: None,
+                     visited_targets: None,
+@@ -3981,13 +4211,15 @@ mod tests {
+                 &game.board,
+                 &target_attacked,
+                 PlayerColor::White,
+-                &game.spatial_indices
++                &game.spatial_indices,
++                &game.game_rules
+             ));
+             assert!(!is_square_attacked(
+                 &game.board,
+                 &target_not_attacked,
+                 PlayerColor::White,
+-                &game.spatial_indices
++                &game.spatial_indices,
++                &game.game_rules
+             ));
+             reset_world_bounds();
+         });
+@@ -4007,13 +4239,15 @@ mod tests {
+                 &game.board,
+                 &target_file,
+                 PlayerColor::White,
+-                &game.spatial_indices
++                &game.spatial_indices,
++                &game.game_rules
+             ));
+             assert!(is_square_attacked(
+                 &game.board,
+                 &target_rank,
+                 PlayerColor::White,
+-                &game.spatial_indices
++                &game.spatial_indices,
++                &game.game_rules
+             ));
+             reset_world_bounds();
+         });
+@@ -4032,7 +4266,8 @@ mod tests {
+                 &game.board,
+                 &target_blocked,
+                 PlayerColor::White,
+-                &game.spatial_indices
++                &game.spatial_indices,
++                &game.game_rules
+             ));
+             reset_world_bounds();
+         });
+@@ -4048,7 +4283,14 @@ mod tests {
+             let from = Coordinate::new(5, 1);
+             let piece = Piece::new(PieceType::King, PlayerColor::White);
+ 
+-            let moves = generate_castling_moves(&game.board, &from, &piece, &game.special_rights, &game.spatial_indices);
++            let moves = generate_castling_moves(
++                &game.board,
++                &from,
++                &piece,
++                &game.special_rights,
++                &game.spatial_indices,
++                &game.game_rules,
++            );
+ 
+             // Test that the function runs without panicking and returns a MoveList
+             // Castling availability depends on variant rules and board state
+diff --git a/src/search.rs b/src/search.rs
+index 55f4b3c..f3e1914 100644
+--- a/src/search.rs
++++ b/src/search.rs
+@@ -1763,6 +1763,8 @@ fn search_with_searcher(
+     let mut legal_moves: MoveList = MoveList::new();
+     let mut fallback_move: Option<Move> = None;
+ 
++    let mut forbidden_legal_moves: MoveList = MoveList::new();
++
+     for m in moves {
+         let undo = game.make_move(&m);
+         let legal = !game.is_move_illegal();
+@@ -1772,12 +1774,20 @@ fn search_with_searcher(
+             if fallback_move.is_none() {
+                 fallback_move = Some(m);
+             }
+-            legal_moves.push(m);
++            let move_key = (m.from.x, m.from.y, m.to.x, m.to.y);
++            if game.forbidden_root_moves.contains(&move_key) {
++                forbidden_legal_moves.push(m);
++            } else {
++                legal_moves.push(m);
++            }
+         }
+     }
+ 
+     if legal_moves.is_empty() {
+-        return None;
++        if forbidden_legal_moves.is_empty() {
++            return None;
++        }
++        legal_moves = forbidden_legal_moves;
+     }
+ 
+     // Initialize NNUE state if applicable
+@@ -3144,7 +3154,9 @@ fn negamax_root(
+         // Determine if this is a loss:
+         // 1. In check AND must escape check (our win condition is checkmate) → checkmate
+         // 2. No pieces left (relevant for allpiecescaptured variants) → loss
+-        let checkmate = in_check && game.must_escape_check();
++        let checkmate = in_check
++            && game.must_escape_check()
++            && game.side_started_with_royal(game.turn);
+         let no_pieces = !game.has_pieces(game.turn);
+         return if checkmate || no_pieces {
+             -MATE_VALUE
+@@ -3220,7 +3232,7 @@ fn negamax(ctx: &mut NegamaxContext) -> i32 {
+     }
+ 
+     // Check if we have an upcoming move that draws by repetition
+-    if ply > 0 && alpha < VALUE_DRAW && game.upcoming_repetition(ply) {
++    if game.variant != Some(crate::Variant::ChessCiv) && ply > 0 && alpha < VALUE_DRAW && game.upcoming_repetition(ply) {
+         let draw_val = value_draw(searcher.hot.nodes);
+         if draw_val >= beta {
+             return draw_val;
+@@ -3263,6 +3275,14 @@ fn negamax(ctx: &mut NegamaxContext) -> i32 {
+ 
+     // Non-root node: check for draws and mate distance pruning
+     if ply > 0 {
++        if game.is_chess_civ_repetition_loss(ply) {
++            return if game.turn == crate::board::PlayerColor::White {
++                -MATE_VALUE + ply as i32
++            } else {
++                MATE_VALUE - ply as i32
++            };
++        }
++
+         // Draw by fifty-move rule or repetition
+         if game.is_draw(ply, in_check) {
+             return value_draw(searcher.hot.nodes);
+@@ -4431,7 +4451,9 @@ fn negamax(ctx: &mut NegamaxContext) -> i32 {
+ 
+     // Checkmate, stalemate, or loss by capture-based variants
+     if legal_moves == 0 {
+-        let checkmate = in_check && game.must_escape_check();
++        let checkmate = in_check
++            && game.must_escape_check()
++            && game.side_started_with_royal(game.turn);
+         let no_pieces = !game.has_pieces(game.turn);
+         if checkmate || no_pieces {
+             best_score = -MATE_VALUE + ply as i32;
+@@ -4629,7 +4651,7 @@ fn quiescence(
+     }
+ 
+     // Check if we have an upcoming move that draws by repetition
+-    if alpha < VALUE_DRAW && game.upcoming_repetition(ply) {
++    if game.variant != Some(crate::Variant::ChessCiv) && alpha < VALUE_DRAW && game.upcoming_repetition(ply) {
+         let draw_val = value_draw(searcher.hot.nodes);
+         if draw_val >= beta {
+             return draw_val;
+@@ -4647,6 +4669,14 @@ fn quiescence(
+ 
+     let in_check = game.is_in_check();
+ 
++    if game.is_chess_civ_repetition_loss(ply) {
++        return if game.turn == crate::board::PlayerColor::White {
++            -MATE_VALUE + ply as i32
++        } else {
++            MATE_VALUE - ply as i32
++        };
++    }
++
+     // Draw by fifty-move rule or repetition
+     if game.is_draw(ply, in_check) {
+         return VALUE_DRAW;
+@@ -4948,7 +4978,9 @@ fn quiescence(
+     }
+ 
+     if legal_moves == 0 {
+-        let checkmate = in_check && game.must_escape_check();
++        let checkmate = in_check
++            && game.must_escape_check()
++            && game.side_started_with_royal(game.turn);
+         let no_pieces = !game.has_pieces(game.turn);
+         if checkmate || no_pieces {
+             std::mem::swap(&mut tactical_moves, &mut searcher.move_buffers[ply]);
+diff --git a/src/search/movegen.rs b/src/search/movegen.rs
+index 7e95a7f..2839cf8 100644
+--- a/src/search/movegen.rs
++++ b/src/search/movegen.rs
+@@ -378,6 +378,12 @@ impl StagedMoveGen {
+             PieceType::King => {
+                 let dx = (m.to.x - m.from.x).abs();
+                 let dy = (m.to.y - m.from.y).abs();
++                if game.game_rules.pawn_rule == crate::game::PawnRule::ChessCiv
++                    && (m.from.x.div_euclid(8) != m.to.x.div_euclid(8)
++                        || m.from.y.div_euclid(8) != m.to.y.div_euclid(8))
++                {
++                    return false;
++                }
+ 
+                 if dx > 1 {
+                     if let Some(rook_coord) = &m.rook_coord {
+diff --git a/src/search/see.rs b/src/search/see.rs
+index c603ec1..5aa3297 100644
+--- a/src/search/see.rs
++++ b/src/search/see.rs
+@@ -201,11 +201,15 @@ pub(crate) fn static_exchange_eval_impl(game: &GameState, m: &Move) -> i32 {
+ 
+             let pt = p.piece_type();
+             let dist = (vx - target_x).abs().max((vy - target_y).abs());
++            let same_board_king = pt != PieceType::King
++                || game.game_rules.pawn_rule != crate::game::PawnRule::ChessCiv
++                || (vx.div_euclid(8) == target_x.div_euclid(8)
++                    && vy.div_euclid(8) == target_y.div_euclid(8));
+ 
+             let can_attack = if r < 4 {
+-                is_ortho_slider(pt) || (dist == 1 && attacks_like_king(pt))
++                same_board_king && (is_ortho_slider(pt) || (dist == 1 && attacks_like_king(pt)))
+             } else if r < 8 {
+-                is_diag_slider(pt) || (dist == 1 && attacks_like_king(pt))
++                same_board_king && (is_diag_slider(pt) || (dist == 1 && attacks_like_king(pt)))
+             } else {
+                 pt == PieceType::Knightrider || (dist == 1 && attacks_like_knight(pt))
+             };
+diff --git a/tests/perft_icn.rs b/tests/perft_icn.rs
+index 8ce7b0f..3a9e277 100644
+--- a/tests/perft_icn.rs
++++ b/tests/perft_icn.rs
+@@ -145,6 +145,7 @@ pub fn perft(game: &mut GameState, depth: usize) -> PerftStats {
+                 &mid_coord,
+                 game.turn.opponent(),
+                 &game.spatial_indices,
++                &game.game_rules,
+             ) {
+                 continue;
+             }
+@@ -206,6 +207,7 @@ pub fn perft(game: &mut GameState, depth: usize) -> PerftStats {
+                                 &mid_coord,
+                                 game.turn.opponent(),
+                                 &game.spatial_indices,
++                                &game.game_rules,
+                             ) {
+                                 continue;
+                             }
+@@ -379,4 +381,4 @@ fn perft_position_5() {
+         62_379,
+         None,
+     );
+-}
+\ No newline at end of file
++}
+diff --git a/src/bin/chess_civ_cli.rs b/src/bin/chess_civ_cli.rs
+new file mode 100644
+index 0000000..3e14574
+--- /dev/null
++++ b/src/bin/chess_civ_cli.rs
+@@ -0,0 +1,124 @@
++use hydrochess_wasm::Engine;
++use std::env;
++use std::io::{self, Read};
++use std::process::ExitCode;
++
++fn main() -> ExitCode {
++    match run() {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(message) => {
++            eprintln!("{message}");
++            ExitCode::FAILURE
++        }
++    }
++}
++
++fn run() -> Result<(), String> {
++    let mut depth: Option<usize> = Some(2);
++    let mut time_ms: u32 = 0;
++    let mut strength: Option<u32> = None;
++    let mut forbidden_root_moves: Vec<(i64, i64, i64, i64)> = Vec::new();
++
++    let args = env::args().skip(1).collect::<Vec<_>>();
++    let mut index = 0usize;
++    while index < args.len() {
++        match args[index].as_str() {
++            "--depth" => {
++                index += 1;
++                let value = args
++                    .get(index)
++                    .ok_or_else(|| "Missing value for --depth".to_string())?;
++                depth = Some(
++                    value
++                        .parse::<usize>()
++                        .map_err(|_| "Invalid depth value".to_string())?,
++                );
++            }
++            "--time-ms" => {
++                index += 1;
++                let value = args
++                    .get(index)
++                    .ok_or_else(|| "Missing value for --time-ms".to_string())?;
++                time_ms = value
++                    .parse::<u32>()
++                    .map_err(|_| "Invalid time value".to_string())?;
++                if time_ms > 0 {
++                    depth = None;
++                }
++            }
++            "--strength" => {
++                index += 1;
++                let value = args
++                    .get(index)
++                    .ok_or_else(|| "Missing value for --strength".to_string())?;
++                strength = Some(
++                    value
++                        .parse::<u32>()
++                        .map_err(|_| "Invalid strength value".to_string())?,
++                );
++            }
++            "--forbid-root" => {
++                index += 1;
++                let value = args
++                    .get(index)
++                    .ok_or_else(|| "Missing value for --forbid-root".to_string())?;
++                forbidden_root_moves.push(parse_move_key(value)?);
++            }
++            other => {
++                return Err(format!("Unknown argument: {other}"));
++            }
++        }
++        index += 1;
++    }
++
++    let mut icn = String::new();
++    io::stdin()
++        .read_to_string(&mut icn)
++        .map_err(|err| format!("Failed to read ICN from stdin: {err}"))?;
++    if icn.trim().is_empty() {
++        return Err("No ICN position provided on stdin.".to_string());
++    }
++
++    let mut engine = Engine::from_icn_native(icn.trim(), strength);
++    engine.set_forbidden_root_moves_native(forbidden_root_moves);
++    let Some((best_move, eval, stats)) = engine.search_native(time_ms, depth, true, None, Some(0))
++    else {
++        return Err("HydroChess search returned no move.".to_string());
++    };
++
++    println!(
++        "info eval {} nodes {}",
++        eval,
++        stats.nodes
++    );
++    println!(
++        "bestmove {},{}>{},{}",
++        best_move.from.x,
++        best_move.from.y,
++        best_move.to.x,
++        best_move.to.y
++    );
++    Ok(())
++}
++
++fn parse_move_key(value: &str) -> Result<(i64, i64, i64, i64), String> {
++    let Some((from, to)) = value.split_once('>') else {
++        return Err(format!("Invalid --forbid-root move: {value}"));
++    };
++    let (fx, fy) = parse_coord(from)?;
++    let (tx, ty) = parse_coord(to)?;
++    Ok((fx, fy, tx, ty))
++}
++
++fn parse_coord(value: &str) -> Result<(i64, i64), String> {
++    let Some((x, y)) = value.split_once(',') else {
++        return Err(format!("Invalid coordinate: {value}"));
++    };
++    let x = x
++        .parse::<i64>()
++        .map_err(|_| format!("Invalid coordinate: {value}"))?;
++    let y = y
++        .parse::<i64>()
++        .map_err(|_| format!("Invalid coordinate: {value}"))?;
++    Ok((x, y))
++}
+diff --git a/src/evaluation/variants/chess_civ.rs b/src/evaluation/variants/chess_civ.rs
+new file mode 100644
+index 0000000..83d88ec
+--- /dev/null
++++ b/src/evaluation/variants/chess_civ.rs
+@@ -0,0 +1,99 @@
++use crate::board::{Coordinate, PlayerColor};
++use crate::game::GameState;
++use crate::moves::MoveList;
++
++const CHECKMATE_SCORE: i32 = 1_000_000;
++const MOBILITY_WEIGHT: i32 = 3;
++const KING_RING_WEIGHT: i32 = 12;
++const EXTRA_WHITE_KING_BONUS: i32 = 320;
++const BLACK_KING_PENALTY: i32 = 220;
++
++#[inline]
++pub fn evaluate(game: &GameState) -> i32 {
++    let raw = if let Some(terminal) = evaluate_terminal(game) {
++        terminal
++    } else {
++        let white_mobility = count_legal_moves(game, PlayerColor::White);
++        let black_mobility = count_legal_moves(game, PlayerColor::Black);
++        let king_pressure = king_ring_pressure(game, PlayerColor::White)
++            - king_ring_pressure(game, PlayerColor::Black);
++        let white_royals = game.white_royals.len() as i32;
++        let black_royals = game.black_royals.len() as i32;
++
++        game.material_score
++            + (white_mobility - black_mobility) * MOBILITY_WEIGHT
++            + king_pressure * KING_RING_WEIGHT
++            + (white_royals.saturating_sub(1)) * EXTRA_WHITE_KING_BONUS
++            - black_royals * BLACK_KING_PENALTY
++    };
++
++    if game.turn == PlayerColor::Black {
++        -raw
++    } else {
++        raw
++    }
++}
++
++fn evaluate_terminal(game: &GameState) -> Option<i32> {
++    let probe = game.clone();
++    let mut legal = MoveList::new();
++    probe.get_legal_moves_into(&mut legal);
++    if !legal.is_empty() {
++        return None;
++    }
++
++    if probe.is_in_check() && probe.side_started_with_royal(probe.turn) {
++        Some(if probe.turn == PlayerColor::White {
++            -CHECKMATE_SCORE
++        } else {
++            CHECKMATE_SCORE
++        })
++    } else {
++        Some(0)
++    }
++}
++
++fn count_legal_moves(game: &GameState, side: PlayerColor) -> i32 {
++    let mut probe = game.clone();
++    probe.turn = side;
++    let mut moves = MoveList::new();
++    probe.get_legal_moves_into(&mut moves);
++    moves.len() as i32
++}
++
++fn king_ring_pressure(game: &GameState, attacker: PlayerColor) -> i32 {
++    let target_royals = royals_for(game, attacker.opponent());
++    if target_royals.is_empty() {
++        return 0;
++    }
++
++    let mut pressure = 0;
++    for king in target_royals {
++        for dx in -1..=1 {
++            for dy in -1..=1 {
++                if dx == 0 && dy == 0 {
++                    continue;
++                }
++                let square = Coordinate::new(king.x + dx, king.y + dy);
++                if crate::moves::is_square_attacked(
++                    &game.board,
++                    &square,
++                    attacker,
++                    &game.spatial_indices,
++                    &game.game_rules,
++                ) {
++                    pressure += 1;
++                }
++            }
++        }
++    }
++    pressure
++}
++
++fn royals_for(game: &GameState, color: PlayerColor) -> &[Coordinate] {
++    match color {
++        PlayerColor::White => game.white_royals.as_slice(),
++        PlayerColor::Black => game.black_royals.as_slice(),
++        PlayerColor::Neutral => &[],
++    }
++}

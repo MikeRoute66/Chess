@@ -24,7 +24,16 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/configure-pages@v5
-      - run: python pages/build.py
+      - name: Install wasm-bindgen
+        run: |
+          archive=wasm-bindgen-0.2.126-x86_64-unknown-linux-musl.tar.gz
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.126/$archive" --output "$RUNNER_TEMP/$archive"
+          echo "064948d58e2d6c0a745216477a639ba696216d6309aaa902939d1b865b1d869d  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${archive%.tar.gz}" >> "$GITHUB_PATH"
+      - name: Build HydroChess for browsers
+        run: python pages/build_hydrochess.py --output "$RUNNER_TEMP/hydrochess"
+      - run: python pages/build.py --hydrochess "$RUNNER_TEMP/hydrochess"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

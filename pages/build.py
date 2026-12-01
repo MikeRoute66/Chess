@@ -1,5 +1,6 @@
 """Build the standalone browser edition for GitHub Pages."""
 
+import argparse
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ STOCKFISH_RELEASE = "https://github.com/nmrugg/stockfish.js/releases/download/v1
 PYODIDE_RELEASE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full"
 
 
-def build() -> None:
+def build(hydrochess: Path | None = None) -> None:
     OUTPUT.mkdir(exist_ok=True)
     static = ROOT / "chessbots" / "static"
     for name in ("app.js", "styles.css"):
@@ -35,9 +36,26 @@ def build() -> None:
     civ = civ.replace('href="/chess_civ.css"', 'href="./chess_civ.css"')
     civ = civ.replace('src="/chess_civ.js"', 'src="./chess_civ.js"')
     civ = civ.replace('<h1>Alexandria</h1>', '<h1>Alexandria</h1><a class="site-switch" href="./index.html">ChessBots Arena</a>')
-    civ = civ.replace('<option value="local">Local Engine</option>\n                  <option value="hydro" selected>HydroChess</option>', '<option value="local" selected>Local Engine</option>')
     civ = civ.replace('                  <option value="hydro">HydroChess</option>\n', '')
-    civ = civ.replace('class="turn-timers"', 'class="turn-timers" hidden')
+    if hydrochess is None:
+        civ = civ.replace('<option value="local">Local Engine</option>\n                  <option value="hydro" selected>HydroChess</option>', '<option value="local" selected>Local Engine</option>')
+        civ = civ.replace('class="turn-timers"', 'class="turn-timers" hidden')
+    else:
+        civ = civ.replace("data-pages>", "data-pages data-hydrochess>")
+        civ = civ.replace(
+            '<h2>Notes</h2>',
+            '<h2>Notes</h2><p class="muted">Move a piece onto a neighboring board to reveal Black pieces. '
+            'HydroChess takes over when Black has a move.</p>',
+        )
+        civ = civ.replace(
+            '<a class="site-switch" href="./index.html">ChessBots Arena</a>',
+            '<a class="site-switch" href="./index.html">ChessBots Arena</a> '
+            '<a class="site-switch" href="./hydrochess/source.zip">HydroChess source</a>',
+        )
+        target = OUTPUT / "hydrochess"
+        target.mkdir(exist_ok=True)
+        for name in ("hydrochess_wasm.js", "hydrochess_wasm_bg.wasm", "source.zip"):
+            shutil.copy2(hydrochess / name, target / name)
     (OUTPUT / "alexandria.html").write_text(add_styles(civ), encoding="utf-8")
     for name in ("chess_civ.js", "chess_civ.css", "local-pieces.js"):
         shutil.copy2(static / name, OUTPUT / name)
@@ -80,4 +98,6 @@ def download(url: str, target: Path) -> None:
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hydrochess", type=Path, help="Directory produced by pages/build_hydrochess.py")
+    build(parser.parse_args().hydrochess)

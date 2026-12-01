@@ -7,10 +7,22 @@ const ready = (async () => {
   python.unpackArchive(await archive.arrayBuffer(), "zip");
   python.runPython(`
 import chess
+import json
 from chatgpt_rules import ChatGPTChessController
 
 game = ChatGPTChessController()
 civ = None
+hydro_enabled = False
+
+def search_hydro(icn, time_ms, depth):
+    from chessbots.hydrochess_bridge import HydroChessError, HydroChessResult
+    try:
+        result = json.loads(hydro_search(icn, time_ms, depth or 0))
+    except Exception as exc:
+        raise HydroChessError(str(exc)) from exc
+    if result is None:
+        raise HydroChessError("HydroChess returned no move.")
+    return HydroChessResult(**result)
 
 def dispatch(action, value):
     if action.startswith("civ:"):
@@ -29,17 +41,25 @@ def dispatch(action, value):
     return {"valid": board.is_valid()}
 
 def dispatch_civ(action, value):
-    global civ
+    global civ, hydro_enabled
     if civ is None:
         from chessbots.chess_civ import ChessCivController
         civ = ChessCivController()
         civ.new_game({"white_control": "human", "black_control": "local"})
+    if action == "init-hydro":
+        from chessbots.hydrochess_bridge import HydroChessBridge
+        civ.hydro = HydroChessBridge(search_hydro)
+        hydro_enabled = True
+        return civ.new_game({"white_control": "human", "black_control": "hydro"})
     if action == "state":
         return civ.payload()
     if action == "new-game":
+        from chessbots.chess_civ import normalize_control
         options = value.to_py()
-        if "hydro" in (options.get("white_control"), options.get("black_control")):
-            raise ValueError("Choose Human or Local Engine in the browser edition.")
+        options["white_control"] = normalize_control(options.get("white_control"), "human")
+        options["black_control"] = normalize_control(options.get("black_control"), "hydro" if hydro_enabled else "local")
+        if options["white_control"] == "hydro" or (options["black_control"] == "hydro" and not hydro_enabled):
+            raise ValueError("HydroChess is available for Black in the HydroChess browser build.")
         return civ.new_game(options)
     if action == "move":
         return civ.play_move(value)
@@ -49,13 +69,38 @@ def dispatch_civ(action, value):
         return civ.play_engine_turn()
     raise ValueError("Unknown Alexandria request.")
 `);
-  return python.globals.get("dispatch");
+  return python;
 })();
+
+let hydroReady;
+async function loadHydro(python) {
+  const { default: init, Engine } = await import("./hydrochess/hydrochess_wasm.js");
+  await init();
+  python.globals.set("hydro_search", (icn, timeMs, depth) => {
+    const engine = Engine.from_icn(icn, {});
+    try {
+      const answer = engine.get_best_move_with_time(timeMs, true, depth || undefined);
+      return JSON.stringify(answer && { move_text: `${answer.from}>${answer.to}`, eval_cp: answer.eval });
+    } finally {
+      engine.free();
+    }
+  });
+}
 
 self.onmessage = async ({ data: { id, action, value } }) => {
   try {
-    const dispatch = await ready;
-    const result = dispatch(action, value);
+    const python = await ready;
+    if (action === "civ:init-hydro") {
+      hydroReady ??= loadHydro(python);
+      await hydroReady;
+    }
+    const dispatch = python.globals.get("dispatch");
+    let result;
+    try {
+      result = dispatch(action, value);
+    } finally {
+      dispatch.destroy();
+    }
     try {
       self.postMessage({ id, result: result.toJs({ dict_converter: Object.fromEntries }) });
     } finally {

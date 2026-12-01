@@ -79,7 +79,9 @@ async function request(path, options = {}) {
 }
 
 async function loadState() {
-  state.data = await request("/api/state");
+  state.data = browserRules && document.documentElement.hasAttribute("data-hydrochess")
+    ? await browserRules("civ:init-hydro", {})
+    : await request("/api/state");
   syncControlsFromState();
   render();
   await maybeAutoplay();
