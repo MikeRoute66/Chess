@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChessBots</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="board-panel">
+        <div class="board-header">
+          <div>
+            <p class="eyebrow">Human Play</p>
+            <h1>ChessBots Arena</h1>
+          </div>
+          <div class="status-pill" id="status">Loading</div>
+        </div>
+        <div class="board-wrap board-wrap-player">
+          <div id="review-eval" class="review-eval" role="img" aria-label="Stockfish evaluation" hidden>
+            <div class="review-eval-white"></div>
+            <span id="review-eval-score" class="review-eval-score"></span>
+          </div>
+          <div class="board-frame" id="board-frame">
+            <chess-board id="board" draggable-pieces></chess-board>
+            <div class="move-hint-layer" id="move-hint-layer" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="replay-controls board-replay-controls">
+          <button id="replay-prev" type="button" class="secondary-button" aria-label="Previous position">←</button>
+          <span id="replay-info">Live</span>
+          <button id="replay-next" type="button" class="secondary-button" aria-label="Next position">→</button>
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <section class="card">
+          <h2>New Game</h2>
+          <label>
+            Opponent
+            <select id="opponent-kind">
+              <option value="engine">Stockfish</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="local-llama">Local AI (SmolLM2-360M)</option>
+              <option value="stockgpt">StockGPT</option>
+              <option value="ai-mania">AI mania</option>
+            </select>
+          </label>
+          <label id="stockgpt-model-row" style="display:none">
+            Model
+            <select id="stockgpt-model"></select>
+          </label>
+          <label id="engine-row">
+            Engine
+            <select id="engine-path"></select>
+          </label>
+          <label id="difficulty-row">
+            Stockfish Difficulty
+            <select id="difficulty"></select>
+          </label>
+          <label id="engine-node-row">
+            Stockfish Node Limit
+            <input id="engine-node-limit" type="number" min="1" step="1" placeholder="e.g. 100000">
+          </label>
+          <label>
+            Time Control
+            <select id="time-control"></select>
+          </label>
+          <label>
+            <span id="color-label">Your Color</span>
+            <select id="color">
+              <option value="white">White</option>
+              <option value="black">Black</option>
+            </select>
+          </label>
+          <button id="new-game">Start Game</button>
+        </section>
+
+        <section class="card">
+          <h2>Game</h2>
+          <p id="result">No result yet.</p>
+          <p id="turn">Turn: -</p>
+          <p id="fen">FEN: -</p>
+          <div id="stockgpt-copy-panel" class="stockgpt-copy-panel hidden">
+            <span>Stockfish move</span>
+            <code id="stockgpt-copy-move">-</code>
+            <button id="stockgpt-copy-button" type="button" class="secondary-button">Copy</button>
+          </div>
+          <div class="clock-grid">
+            <div class="clock-box">
+              <span class="clock-label">White</span>
+              <strong id="white-clock">00:00</strong>
+            </div>
+            <div class="clock-box">
+              <span class="clock-label">Black</span>
+              <strong id="black-clock">00:00</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Moves</h2>
+          <ol id="move-list" class="move-list"></ol>
+        </section>
+
+      </aside>
+    </main>
+
+    <div class="promotion-modal hidden" id="promotion-modal">
+      <div class="promotion-box">
+        <h3>Choose Promotion</h3>
+        <div class="promotion-buttons" id="promotion-buttons"></div>
+      </div>
+    </div>
+
+    <script type="module" src="https://unpkg.com/chessboard-element?module"></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

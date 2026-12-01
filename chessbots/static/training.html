@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChessBots Training</title>
+    <link rel="stylesheet" href="/training.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Training Monitor</p>
+          <h1>Live Evolution Dashboard</h1>
+        </div>
+        <div class="status" id="status">Loading</div>
+      </section>
+
+      <section class="stats" id="stats">
+        <article class="stat-card">
+          <span class="label">Generation</span>
+          <strong id="generation">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Phase</span>
+          <strong id="phase">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Completed</span>
+          <strong id="completed">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Scheduled</span>
+          <strong id="scheduled">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Policy Accuracy</span>
+          <strong id="policy-accuracy">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Value MAE</span>
+          <strong id="value-mae">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">Teacher Score</span>
+          <strong id="teacher-score">-</strong>
+        </article>
+        <article class="stat-card">
+          <span class="label">ETA</span>
+          <strong id="eta">-</strong>
+        </article>
+      </section>
+
+      <section class="layout">
+        <section class="boards-panel">
+          <div class="section-head">
+            <div class="section-actions">
+              <h2>Active Games</h2>
+              <button class="watch-button" id="watch-best" type="button">Watch Best</button>
+            </div>
+            <p id="message">Preparing training</p>
+          </div>
+          <div class="board-grid" id="board-grid"></div>
+        </section>
+
+        <aside class="side">
+          <section class="card">
+            <h2>Notation</h2>
+            <ol id="notation-list" class="move-list"></ol>
+          </section>
+          <section class="card">
+            <h2>Leaderboard</h2>
+            <div id="leaderboard"></div>
+          </section>
+          <section class="card">
+            <h2>Recent Results</h2>
+            <div id="recent-results"></div>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <div class="viewer hidden" id="viewer">
+      <div class="viewer-card">
+        <button class="close" id="close-viewer">Close</button>
+        <div class="viewer-meta">
+          <h3 id="viewer-title">Game</h3>
+          <p id="viewer-subtitle"></p>
+        </div>
+        <div class="viewer-board-shell">
+          <div class="viewer-player viewer-player-top" id="viewer-black-label">Black</div>
+          <div class="viewer-board-row">
+            <div class="viewer-eval" id="viewer-eval" aria-label="Search engine evaluation">
+              <div class="viewer-eval-fill" id="viewer-eval-fill"></div>
+              <div class="viewer-eval-marker" id="viewer-eval-marker"></div>
+            </div>
+            <chess-board id="viewer-board"></chess-board>
+            <div class="viewer-eval viewer-eval-stockfish" id="viewer-stockfish-eval" aria-label="Stockfish evaluation">
+              <div class="viewer-eval-fill viewer-eval-fill-stockfish" id="viewer-stockfish-eval-fill"></div>
+              <div class="viewer-eval-marker viewer-eval-marker-stockfish" id="viewer-stockfish-eval-marker"></div>
+            </div>
+          </div>
+          <div class="viewer-player viewer-player-bottom" id="viewer-white-label">White</div>
+          <div class="viewer-result-flash hidden" id="viewer-result-flash"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="https://unpkg.com/chessboard-element?module"></script>
+    <script type="module" src="/training.js"></script>
+  </body>
+</html>

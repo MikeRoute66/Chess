@@ -1,0 +1,2 @@
+"""Evolutionary chess bots."""
+

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Alexandria</title>
+    <link rel="stylesheet" href="/chess_civ.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Expanding Prototype</p>
+          <h1>Alexandria</h1>
+          <p class="subtitle">Boards now spawn wherever a piece could theoretically move. Navigate the signed world with scroll, drag, and free zoom.</p>
+        </div>
+        <div class="status" id="status">Loading</div>
+      </section>
+
+      <section class="layout">
+        <section class="board-panel">
+          <div class="world-toolbar">
+            <div class="zoom-controls">
+              <button id="zoom-out" type="button" class="tool-button">-</button>
+              <button id="zoom-in" type="button" class="tool-button">+</button>
+              <span id="zoom-readout">100%</span>
+            </div>
+            <div class="turn-timers" aria-label="HydroChess turn timers">
+              <div class="turn-timer">
+                <span>White Hydro</span>
+                <strong id="hydro-white-timer">--</strong>
+              </div>
+              <div class="turn-timer">
+                <span>Black Hydro</span>
+                <strong id="hydro-black-timer">--</strong>
+              </div>
+            </div>
+            <p class="muted toolbar-note">Scroll, drag, or zoom to navigate. Double-click the viewport or press F to enter fullscreen and frame all revealed boards.</p>
+          </div>
+          <div class="world-viewport" id="world-viewport">
+            <div class="boards" id="boards"></div>
+          </div>
+          <section class="captures-panel" aria-label="Reserve budget and placements">
+            <h2>Reserve Placement</h2>
+            <div class="reserve-stats">
+              <p id="reserve-budget" class="reserve-budget">Budget: 0</p>
+              <p id="fullscreen-score" class="fullscreen-score">Score: 0</p>
+            </div>
+            <div class="capture-stacks" id="captured-black"></div>
+          </section>
+          <div class="board-actions">
+            <button id="reset-game" type="button">Reset Game</button>
+            <button id="undo-move" type="button">Undo</button>
+          </div>
+        </section>
+
+        <aside class="side-panel">
+          <section class="card">
+            <h2>Game Setup</h2>
+            <div class="form-grid">
+              <label>
+                <span>White</span>
+                <select id="white-control">
+                  <option value="human">Human</option>
+                  <option value="local">Local Engine</option>
+                  <option value="hydro">HydroChess</option>
+                </select>
+              </label>
+              <label>
+                <span>Black</span>
+                <select id="black-control">
+                  <option value="human">Human</option>
+                  <option value="local">Local Engine</option>
+                  <option value="hydro" selected>HydroChess</option>
+                </select>
+              </label>
+              <label>
+                <span>Search Mode</span>
+                <select id="search-mode">
+                  <option value="depth">Depth</option>
+                  <option value="time" selected>Time</option>
+                </select>
+              </label>
+              <label id="depth-field">
+                <span>Depth</span>
+                <input id="search-depth" type="number" min="1" max="4" step="1" value="2">
+              </label>
+              <label id="time-field">
+                <span>Think Time (ms)</span>
+                <input id="engine-time-limit" type="number" min="0" max="30000" step="1" value="1">
+              </label>
+            </div>
+            <button id="new-game" type="button">Start Game</button>
+          </section>
+
+          <section class="card">
+            <h2>State</h2>
+            <p id="arcade-score" class="score-readout">Score: 0</p>
+            <p id="result">No result yet.</p>
+            <p id="turn">Turn: -</p>
+            <p id="position">Position: -</p>
+          </section>
+
+          <section class="card">
+            <h2>Moves</h2>
+            <ol id="move-list" class="move-list"></ol>
+          </section>
+
+          <section class="card">
+            <h2>Notes</h2>
+            <p class="muted">Select a piece, then a target square. Signed coordinates continue across all spawned boards, including negative positions.</p>
+            <p class="muted">Alexandria is treated as an infinite plane with spawned boards as visualization. No castling, no promotion, no en passant, and ranged pieces are capped at seven squares.</p>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <script type="module" src="/chess_civ.js"></script>
+  </body>
+  </html>

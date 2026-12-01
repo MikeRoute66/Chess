@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChessBots Launcher</title>
+    <link rel="stylesheet" href="/launcher.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Browser First</p>
+          <h1>ChessBots</h1>
+        </div>
+        <div class="status" id="status">Loading</div>
+      </section>
+
+      <section class="launcher-grid">
+        <section class="card">
+          <h2>Choose Interface</h2>
+          <label>
+            Mode
+            <select id="mode">
+              <option value="chatgpt">ChatGPT</option>
+              <option value="stockgpt">StockGPT</option>
+              <option value="ai-mania">AI mania</option>
+              <option value="chess-civ">Alexandria</option>
+            </select>
+          </label>
+          <label id="stockgpt-node-row" style="display:none">
+            Stockfish Node Limit
+            <input id="stockgpt-node-limit" type="number" min="1" step="1" value="1000">
+          </label>
+          <button id="start">Open</button>
+        </section>
+
+        <section class="card">
+          <h2>What You Get</h2>
+          <p id="mode-description">Open the board with ChatGPT selected and copied moves applied from the clipboard.</p>
+          <p class="muted">The selected page will open in the browser with its own dropdown controls.</p>
+        </section>
+      </section>
+    </main>
+    <script type="module" src="/launcher.js"></script>
+  </body>
+  </html>

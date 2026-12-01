@@ -1,0 +1,23 @@
+.site-switch {
+  color: #e3b88d;
+  display: inline-block;
+  margin-top: 0.6rem;
+  text-underline-offset: 0.2em;
+}
+
+[data-pages] .turn-timers[hidden] {
+  display: none;
+}
+
+.pages-model-move {
+  margin-block: 0.75rem;
+}
+
+.pages-model-move button {
+  margin-block: 0.45rem;
+}
+
+.pages-model-move [role="status"] {
+  display: block;
+  font-size: 0.9rem;
+}

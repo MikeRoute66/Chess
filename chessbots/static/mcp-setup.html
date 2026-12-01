@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChessBots ChatGPT Setup</title>
+    <link rel="stylesheet" href="/launcher.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">ChatGPT Opponent</p>
+          <h1>ChessBots MCP</h1>
+        </div>
+        <div class="status" id="status">Running</div>
+      </section>
+
+      <section class="launcher-grid">
+        <section class="card">
+          <h2>Server</h2>
+          <p class="muted">MCP endpoint</p>
+          <p id="server-url"></p>
+          <p class="muted">Localhost is fine for testing the server itself, but ChatGPT will need an HTTPS-reachable endpoint.</p>
+        </section>
+
+        <section class="card">
+          <h2>Use It</h2>
+          <p>1. Expose this server through HTTPS, or use OpenAI's secure MCP tunnel tooling.</p>
+          <p>2. Add the resulting MCP URL to ChatGPT Developer Mode.</p>
+          <p>3. In ChatGPT, start with: "Start a new chess game. I am white."</p>
+          <p>4. Then give your moves normally. ChatGPT will use the chess tools to validate and reply.</p>
+        </section>
+      </section>
+    </main>
+    <script type="module" src="/mcp-setup.js"></script>
+  </body>
+</html>

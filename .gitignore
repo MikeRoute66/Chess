@@ -1,0 +1,8 @@
+/dist/
+/.venv/
+/.chatgpt-browser-profile/
+/checkpoints*/
+/vendor/hydrochess/target/
+/vendor/stockfish/
+/vendor/geckodriver/
+__pycache__/

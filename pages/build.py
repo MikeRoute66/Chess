@@ -1,0 +1,83 @@
+"""Build the standalone browser edition for GitHub Pages."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.request import urlretrieve
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "dist"
+STOCKFISH_RELEASE = "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1"
+PYODIDE_RELEASE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full"
+
+
+def build() -> None:
+    OUTPUT.mkdir(exist_ok=True)
+    static = ROOT / "chessbots" / "static"
+    for name in ("app.js", "styles.css"):
+        shutil.copy2(static / name, OUTPUT / name)
+    html = (static / "index.html").read_text(encoding="utf-8")
+    html = html.replace('<html lang="en">', '<html lang="en" data-pages>')
+    html = html.replace('href="/styles.css"', 'href="./styles.css"')
+    html = html.replace('src="/app.js"', 'src="./app.js"')
+    html = html.replace(">Human Play<", ">Browser Edition<")
+    html = html.replace("<h1>ChessBots Arena</h1>", '<h1>ChessBots Arena</h1><a class="site-switch" href="./alexandria.html">Play Alexandria</a>')
+    html = html.replace("chessboard-element?module", "chessboard-element@1.2.0?module")
+    (OUTPUT / "index.html").write_text(add_styles(html), encoding="utf-8")
+    (OUTPUT / ".nojekyll").touch()
+    shutil.copy2(ROOT / "pages" / "pages.css", OUTPUT / "pages.css")
+
+    civ = (static / "chess_civ.html").read_text(encoding="utf-8")
+    civ = civ.replace('<html lang="en">', '<html lang="en" data-pages>')
+    civ = civ.replace('href="/chess_civ.css"', 'href="./chess_civ.css"')
+    civ = civ.replace('src="/chess_civ.js"', 'src="./chess_civ.js"')
+    civ = civ.replace('<h1>Alexandria</h1>', '<h1>Alexandria</h1><a class="site-switch" href="./index.html">ChessBots Arena</a>')
+    civ = civ.replace('<option value="local">Local Engine</option>\n                  <option value="hydro" selected>HydroChess</option>', '<option value="local" selected>Local Engine</option>')
+    civ = civ.replace('                  <option value="hydro">HydroChess</option>\n', '')
+    civ = civ.replace('class="turn-timers"', 'class="turn-timers" hidden')
+    (OUTPUT / "alexandria.html").write_text(add_styles(civ), encoding="utf-8")
+    for name in ("chess_civ.js", "chess_civ.css", "local-pieces.js"):
+        shutil.copy2(static / name, OUTPUT / name)
+
+    for name in ("pages-api.js", "rules-client.js", "rules-worker.js"):
+        shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
+    for name in ("stockfish-19-lite-single.js", "stockfish-19-lite-single.wasm"):
+        download(f"{STOCKFISH_RELEASE}/{name}", OUTPUT / name)
+
+    download("https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.1/Copying.txt", OUTPUT / "stockfish-license.txt")
+
+    with tempfile.TemporaryDirectory() as temp:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--quiet", "--target", temp, "chess==1.11.2"],
+            check=True,
+        )
+        with zipfile.ZipFile(OUTPUT / "rules.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in Path(temp, "chess").glob("*.py"):
+                archive.write(path, "chess/" + path.name)
+            for path in Path(temp).glob("chess-*.dist-info/licenses/*"):
+                archive.write(path, "python-chess-license/" + path.name)
+            archive.write(ROOT / "chessbots" / "chatgpt_mcp.py", "chatgpt_rules.py")
+            for name in ("__init__.py", "chess_civ.py", "hydrochess_bridge.py"):
+                archive.write(ROOT / "chessbots" / name, "chessbots/" + name)
+
+    pyodide = OUTPUT / "pyodide"
+    pyodide.mkdir(exist_ok=True)
+    for name in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"):
+        download(f"{PYODIDE_RELEASE}/{name}", pyodide / name)
+
+
+def add_styles(html: str) -> str:
+    return html.replace("  </head>", '    <link rel="stylesheet" href="./pages.css">\n  </head>')
+
+
+def download(url: str, target: Path) -> None:
+    temporary = target.with_suffix(target.suffix + ".download")
+    urlretrieve(url, temporary)
+    temporary.replace(target)
+
+
+if __name__ == "__main__":
+    build()

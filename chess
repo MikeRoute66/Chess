@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="/home/mikeroute66/Documents/Coding/VScode/ChessBots"
+cd "$PROJECT_DIR"
+
+if [ "$#" -eq 0 ]; then
+  exec python3 -m chessbots launcher
+fi
+
+exec python3 -m chessbots "$@"
