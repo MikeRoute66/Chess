@@ -1,6 +1,7 @@
 """Build the standalone browser edition for GitHub Pages."""
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,6 +60,16 @@ def build(hydrochess: Path | None = None) -> None:
         target.mkdir(exist_ok=True)
         for name in ("hydrochess_wasm.js", "hydrochess_wasm_bg.wasm", "source.zip"):
             shutil.copy2(hydrochess / name, target / name)
+    # Embed the same initial board the Python worker will create.
+    sys.path.insert(0, str(ROOT))
+    from chessbots.chess_civ import ChessCivController
+
+    opening = ChessCivController().new_game({"black_control": "hydro" if hydrochess else "local"})
+    opening["awaiting_human"] = False
+    opening["status"] = "Loading rules..."
+    opening["legal_moves"] = {}
+    preview = json.dumps(opening, separators=(",", ":")).replace("<", "\\u003c")
+    civ = civ.replace("</body>", f'<script id="alexandria-opening" type="application/json">{preview}</script>\n  </body>')
     (OUTPUT / "alexandria.html").write_text(add_styles(civ), encoding="utf-8")
     for name in ("chess_civ.js", "chess_civ.css", "local-pieces.js"):
         shutil.copy2(static / name, OUTPUT / name)

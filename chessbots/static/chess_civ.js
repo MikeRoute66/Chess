@@ -15,6 +15,7 @@ const moveListEl = document.getElementById("move-list");
 const capturedBlackEl = document.getElementById("captured-black");
 const reserveBudgetEl = document.getElementById("reserve-budget");
 const newGameEl = document.getElementById("new-game");
+const resetGameEl = document.getElementById("reset-game");
 const undoMoveEl = document.getElementById("undo-move");
 const zoomInEl = document.getElementById("zoom-in");
 const zoomOutEl = document.getElementById("zoom-out");
@@ -79,9 +80,19 @@ async function request(path, options = {}) {
 }
 
 async function loadState() {
-  state.data = browserRules && document.documentElement.hasAttribute("data-hydrochess")
+  const opening = document.getElementById("alexandria-opening");
+  if (opening) {
+    newGameEl.disabled = true;
+    resetGameEl.disabled = true;
+    state.data = JSON.parse(opening.textContent);
+    render();
+  }
+  const response = browserRules && document.documentElement.hasAttribute("data-hydrochess")
     ? await browserRules("civ:init-hydro", {})
     : await request("/api/state");
+  state.data = response;
+  newGameEl.disabled = false;
+  resetGameEl.disabled = false;
   syncControlsFromState();
   render();
   await maybeAutoplay();
@@ -439,6 +450,7 @@ async function maybeAutoplay() {
       stopHydroStopwatch();
     }
     statusEl.textContent = error.message;
+    return;
   } finally {
     state.autoplaying = false;
   }
@@ -687,7 +699,7 @@ async function startGame() {
 }
 
 newGameEl.addEventListener("click", startGame);
-document.getElementById("reset-game").addEventListener("click", startGame);
+resetGameEl.addEventListener("click", startGame);
 
 undoMoveEl.addEventListener("click", async () => {
   try {

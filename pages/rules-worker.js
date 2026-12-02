@@ -1,16 +1,18 @@
 importScripts("./pyodide/pyodide.js");
 
 const ready = (async () => {
-  const python = await loadPyodide({ indexURL: new URL("./pyodide/", self.location.href).href });
-  const archive = await fetch("./rules.zip");
-  if (!archive.ok) throw new Error("Could not load the chess rules.");
-  python.unpackArchive(await archive.arrayBuffer(), "zip");
+  const [python, archive] = await Promise.all([
+    loadPyodide({ indexURL: new URL("./pyodide/", self.location.href).href }),
+    fetch("./rules.zip").then(response => {
+      if (!response.ok) throw new Error("Could not load the chess rules.");
+      return response.arrayBuffer();
+    }),
+  ]);
+  python.unpackArchive(archive, "zip");
   python.runPython(`
-import chess
 import json
-from chatgpt_rules import ChatGPTChessController
 
-game = ChatGPTChessController()
+game = None
 civ = None
 hydro_enabled = False
 
@@ -27,7 +29,11 @@ def search_hydro(icn, time_ms, depth):
 def dispatch(action, value):
     if action.startswith("civ:"):
         return dispatch_civ(action.removeprefix("civ:"), value)
+    global game
+    import chess
     if action == "new":
+        from chatgpt_rules import ChatGPTChessController
+        game = ChatGPTChessController()
         return game.new_game(value)
     if action in ("user", "engine"):
         if chess.Move.from_uci(value) not in game.session.board.legal_moves:
@@ -50,6 +56,8 @@ def dispatch_civ(action, value):
         civ.hydro = HydroChessBridge(search_hydro)
         hydro_enabled = True
         return civ.new_game({"white_control": "human", "black_control": "hydro"})
+    if action == "uses-hydro":
+        return civ.config.for_turn(civ.state.turn) == "hydro"
     if action == "state":
         return civ.payload()
     if action == "new-game":
@@ -72,10 +80,10 @@ def dispatch_civ(action, value):
 })();
 
 let hydroReady;
-async function loadHydro(python) {
+async function loadHydro() {
   const { default: init, Engine } = await import("./hydrochess/hydrochess_wasm.js");
   await init();
-  python.globals.set("hydro_search", (icn, timeMs, depth) => {
+  return (icn, timeMs, depth) => {
     const engine = Engine.from_icn(icn, {});
     try {
       const answer = engine.get_best_move_with_time(timeMs, true, depth || undefined);
@@ -83,19 +91,28 @@ async function loadHydro(python) {
     } finally {
       engine.free();
     }
-  });
+  };
 }
 
-self.onmessage = async ({ data: { id, action, value } }) => {
+let requests = Promise.resolve();
+self.onmessage = ({ data }) => {
+  requests = requests.then(() => handleRequest(data));
+};
+
+async function handleRequest({ id, action, value }) {
   try {
-    const python = await ready;
     if (action === "civ:init-hydro") {
-      hydroReady ??= loadHydro(python);
-      await hydroReady;
+      hydroReady ??= loadHydro();
+      // Report load failures if and when a HydroChess turn is requested.
+      hydroReady.catch(() => {});
     }
+    const python = await ready;
     const dispatch = python.globals.get("dispatch");
     let result;
     try {
+      if (action === "civ:engine-turn" && hydroReady && dispatch("civ:uses-hydro", null)) {
+        python.globals.set("hydro_search", await hydroReady);
+      }
       result = dispatch(action, value);
     } finally {
       dispatch.destroy();
@@ -109,4 +126,4 @@ self.onmessage = async ({ data: { id, action, value } }) => {
     const message = error.message.trim().split("\n").at(-1);
     self.postMessage({ id, error: message });
   }
-};
+}
