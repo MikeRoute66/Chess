@@ -38,9 +38,14 @@ const stockgptCopyButtonEl = document.getElementById("stockgpt-copy-button");
 const state = {
   data: null,
   pendingPromotionMoves: [],
+  promotionLanded: false,
   replayIndex: null,
   selectedSquare: null,
   movePending: false,
+  draggingPiece: false,
+  suppressBoardClick: false,
+  positionEpoch: 0,
+  renderedPlacement: null,
   reviewEval: { gameId: null, key: null, timer: null, scores: new Map() },
 };
 const query = new URLSearchParams(window.location.search);
@@ -69,6 +74,12 @@ async function request(path, options = {}) {
 async function loadState() {
   state.data = await request("/api/state");
   syncControls();
+  if (pagesApi) {
+    boardEl.hidden = false;
+    document.getElementById("standard-opening")?.setAttribute("hidden", "");
+    document.querySelector(".startup-progress")?.setAttribute("hidden", "");
+    newGameEl.disabled = false;
+  }
   render();
 }
 
@@ -127,9 +138,9 @@ function syncControls() {
   toggleOpponentControls();
 }
 
-function render() {
+function render(animateBoard = true) {
   syncReplayState();
-  renderBoard();
+  renderBoard(animateBoard);
   syncSelectedSquare();
   renderMeta();
   renderReviewEvaluation();
@@ -266,14 +277,19 @@ function syncPresetSelect(element, items, selected) {
   });
 }
 
-function renderBoard() {
+function renderBoard(animate = true) {
   boardEl.orientation = state.data.human_color;
   boardEl.draggablePieces = true;
   boardEl.moveSpeed = 180;
   boardEl.snapSpeed = 40;
   boardEl.snapbackSpeed = 80;
-  const animated = state.movePending || !["chatgpt", "stockgpt", "ai-mania"].includes(state.data?.opponent_kind);
-  setBoardPosition(boardEl, currentReplayFen(), animated);
+  const fen = currentReplayFen();
+  const placement = fen.split(" ")[0];
+  if (placement === state.renderedPlacement) return;
+  const animated = animate && state.renderedPlacement !== null
+    && (state.movePending || !["chatgpt", "stockgpt", "ai-mania"].includes(state.data?.opponent_kind));
+  setBoardPosition(boardEl, fen, animated);
+  state.renderedPlacement = placement;
 }
 
 function setBoardPosition(board, fen, animated) {
@@ -644,17 +660,20 @@ function optimisticEnPassantSquare(piece, fromCoord, toCoord) {
   return `${file}${rank}`;
 }
 
-async function submitMove(uci) {
+async function submitMove(uci, dropFinished = null) {
+  if (state.movePending) return;
+  state.movePending = true;
+  state.positionEpoch += 1;
   const previousData = state.data ? cloneData(state.data) : null;
   try {
+    if (dropFinished) await dropFinished;
     state.selectedSquare = null;
     const optimisticData = optimisticDataForMove(state.data, uci);
     if (optimisticData) {
-      state.movePending = true;
       state.data = optimisticData;
       state.replayIndex = null;
-      render();
-      await sleep(MOVE_ANIMATION_MS);
+      render(!dropFinished);
+      if (!dropFinished) await sleep(MOVE_ANIMATION_MS);
     }
     state.data = await request("/api/move", {
       method: "POST",
@@ -673,8 +692,9 @@ async function submitMove(uci) {
   }
 }
 
-function showPromotionChoices(moves) {
+function showPromotionChoices(moves, landed = false) {
   state.pendingPromotionMoves = moves;
+  state.promotionLanded = landed;
   promotionButtonsEl.innerHTML = "";
   moves.forEach((move) => {
     const button = document.createElement("button");
@@ -682,7 +702,10 @@ function showPromotionChoices(moves) {
     button.textContent = GLYPHS[move.promotion] || move.promotion.toUpperCase();
     button.addEventListener("click", () => {
       promotionModalEl.classList.add("hidden");
-      submitMove(move.uci);
+      const landed = state.promotionLanded;
+      state.promotionLanded = false;
+      state.pendingPromotionMoves = [];
+      submitMove(move.uci, landed ? Promise.resolve() : null);
     });
     promotionButtonsEl.appendChild(button);
   });
@@ -693,14 +716,22 @@ promotionModalEl.addEventListener("click", (event) => {
   if (event.target === promotionModalEl) {
     promotionModalEl.classList.add("hidden");
     state.pendingPromotionMoves = [];
+    if (state.promotionLanded) {
+      state.promotionLanded = false;
+      state.renderedPlacement = null;
+      render(false);
+    }
   }
 });
 
 newGameEl.addEventListener("click", async () => {
+  if (state.movePending || state.draggingPiece || state.pendingPromotionMoves.length) return;
   if (opponentKindEl?.value === "stockgpt" && !stockgptModelEl.value) {
     statusEl.textContent = "Choose a model before starting StockGPT.";
     return;
   }
+  state.movePending = true;
+  state.positionEpoch += 1;
   try {
     state.data = await request("/api/new-game", {
       method: "POST",
@@ -721,12 +752,15 @@ newGameEl.addEventListener("click", async () => {
     render();
   } catch (error) {
     alert(error.message);
+  } finally {
+    state.movePending = false;
   }
 });
 
 opponentKindEl?.addEventListener("change", toggleOpponentControls);
 
-moveHintLayerEl.addEventListener("click", (event) => {
+boardEl.addEventListener("click", (event) => {
+  if (state.suppressBoardClick || state.movePending || state.pendingPromotionMoves.length) return;
   event.preventDefault();
   const square = squareFromPointerEvent(event);
   handleBoardSquareClick(square);
@@ -751,45 +785,69 @@ stockgptCopyButtonEl?.addEventListener("click", async () => {
 boardEl.addEventListener("drag-start", (event) => {
   const source = event.detail.source;
   const legalMap = state.data?.legal_moves || {};
-  if (!legalMap[source] || legalMap[source].length === 0) {
+  if (state.movePending || state.pendingPromotionMoves.length || !legalMap[source]?.length) {
     event.preventDefault();
+    return;
   }
+  state.suppressBoardClick = false;
+  state.draggingPiece = true;
+  state.positionEpoch += 1;
 });
+
+function waitForDrop(eventName) {
+  return new Promise(resolve => {
+    const timeout = window.setTimeout(finish, 200);
+    function finish() {
+      window.clearTimeout(timeout);
+      boardEl.removeEventListener(eventName, finish);
+      state.draggingPiece = false;
+      resolve();
+    }
+    boardEl.addEventListener(eventName, finish, { once: true });
+  });
+}
 
 boardEl.addEventListener("drop", (event) => {
   const { source, target, setAction } = event.detail;
-  if (!source || !target) {
-    return;
+  if (source !== target) {
+    state.suppressBoardClick = true;
+    window.setTimeout(() => { state.suppressBoardClick = false; }, 0);
   }
   const candidates = (state.data?.legal_moves?.[source] || []).filter((move) => move.to === target);
-  if (candidates.length === 0) {
-    setAction("snapback");
+  if (candidates.length === 1 && !state.movePending) {
+    // The board component owns the drag animation until it has landed.
+    submitMove(candidates[0].uci, waitForDrop("snap-end"));
     return;
   }
-  if (candidates.length === 1) {
-    submitMove(candidates[0].uci);
+  if (candidates.length > 1 && !state.movePending) {
+    waitForDrop("snap-end").then(() => showPromotionChoices(candidates, true));
     return;
   }
   setAction("snapback");
-  showPromotionChoices(candidates);
+  void waitForDrop("snapback-end");
 });
 
+let polling = false;
 setInterval(async () => {
-  if (state.movePending) {
-    return;
-  }
+  if (!state.data || state.movePending || state.draggingPiece || state.pendingPromotionMoves.length || polling) return;
+  const epoch = state.positionEpoch;
+  polling = true;
   try {
     const nextState = await request("/api/state");
+    if (epoch !== state.positionEpoch || state.movePending || state.draggingPiece || state.pendingPromotionMoves.length) return;
     state.data = nextState;
     render();
   } catch (error) {
-    statusEl.textContent = error.message;
+    if (epoch === state.positionEpoch) statusEl.textContent = error.message;
+  } finally {
+    polling = false;
   }
 }, 250);
 
 await customElements.whenDefined("chess-board");
 
 loadState().catch((error) => {
+  document.querySelector(".startup-progress")?.setAttribute("hidden", "");
   statusEl.textContent = error.message;
 });
 

@@ -21,13 +21,21 @@ def build(hydrochess: Path | None = None) -> None:
     static = ROOT / "chessbots" / "static"
     for name in ("app.js", "styles.css"):
         shutil.copy2(static / name, OUTPUT / name)
-    for name in ("index.html", "standard.html"):
-        shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
+    shutil.copy2(ROOT / "pages" / "index.html", OUTPUT / "index.html")
+    standard = (ROOT / "pages" / "standard.html").read_text(encoding="utf-8")
+    (OUTPUT / "standard.html").write_text(
+        standard.replace("<!-- standard-opening -->", standard_opening()), encoding="utf-8"
+    )
     (OUTPUT / ".nojekyll").touch()
     shutil.copy2(ROOT / "pages" / "pages.css", OUTPUT / "pages.css")
 
     civ = (static / "chess_civ.html").read_text(encoding="utf-8")
     civ = civ.replace('<html lang="en">', '<html lang="en" data-pages>')
+    civ = civ.replace(
+        '      <section class="layout">',
+        '      <div class="startup-progress" role="progressbar" aria-label="Loading Alexandria rules"></div>\n'
+        '      <section class="layout">',
+    )
     civ = civ.replace('href="/chess_civ.css"', 'href="./chess_civ.css"')
     civ = civ.replace('src="/chess_civ.js"', 'src="./chess_civ.js"')
     civ = civ.replace('<h1>Alexandria</h1>', '<h1>Alexandria</h1><a class="site-switch" href="./index.html">ChessBots</a>')
@@ -99,6 +107,18 @@ def build(hydrochess: Path | None = None) -> None:
     pyodide.mkdir(exist_ok=True)
     for name in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"):
         download(f"{PYODIDE_RELEASE}/{name}", pyodide / name)
+
+
+def standard_opening() -> str:
+    pieces = {"K": 9812, "Q": 9813, "R": 9814, "B": 9815, "N": 9816, "P": 9817}
+    ranks = ("rnbqkbnr", "pppppppp", "........", "........", "........", "........", "PPPPPPPP", "RNBQKBNR")
+    squares = []
+    for row, rank in enumerate(ranks):
+        for col, piece in enumerate(rank):
+            glyph = f"&#{pieces[piece.upper()] + (6 if piece.islower() else 0)};" if piece != "." else ""
+            shade = "dark" if (row + col) % 2 else "light"
+            squares.append(f'<span class="{shade}">{glyph}</span>')
+    return '<div id="standard-opening" class="standard-opening" aria-hidden="true">' + "".join(squares) + "</div>"
 
 
 def add_styles(html: str) -> str:

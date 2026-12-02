@@ -59,14 +59,14 @@ const state = {
 };
 
 const browserRules = document.documentElement.hasAttribute("data-pages")
-  ? (await import("./rules-client.js")).callRules
+  ? import("./rules-client.js").then(module => module.callRules)
   : null;
 
 async function request(path, options = {}) {
   if (browserRules) {
     const action = path.slice("/api/".length);
     const body = options.body ? JSON.parse(options.body) : {};
-    return browserRules(`civ:${action}`, action === "move" ? body.uci : body);
+    return (await browserRules)(`civ:${action}`, action === "move" ? body.uci : body);
   }
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -88,9 +88,10 @@ async function loadState() {
     render();
   }
   const response = browserRules && document.documentElement.hasAttribute("data-hydrochess")
-    ? await browserRules("civ:init-hydro", {})
+    ? await (await browserRules)("civ:init-hydro", {})
     : await request("/api/state");
   state.data = response;
+  document.querySelector(".startup-progress")?.setAttribute("hidden", "");
   newGameEl.disabled = false;
   resetGameEl.disabled = false;
   syncControlsFromState();
@@ -716,5 +717,6 @@ undoMoveEl.addEventListener("click", async () => {
 });
 
 loadState().catch((error) => {
+  document.querySelector(".startup-progress")?.setAttribute("hidden", "");
   statusEl.textContent = error.message;
 });

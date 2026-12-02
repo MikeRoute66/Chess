@@ -221,8 +221,7 @@ h1 {
   position: absolute;
   inset: 0;
   z-index: 5;
-  cursor: pointer;
-  touch-action: manipulation;
+  pointer-events: none;
 }
 
 .move-hint-dot,

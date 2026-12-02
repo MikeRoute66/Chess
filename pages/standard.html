@@ -15,15 +15,17 @@
             <a class="site-switch" href="./index.html">ChessBots</a>
             <h1>Standard</h1>
           </div>
-          <div id="status" class="status-pill" role="status">Loading</div>
+          <div id="status" class="status-pill" role="status">Loading rules...</div>
         </header>
+        <div class="startup-progress" role="progressbar" aria-label="Loading chess rules"></div>
         <div class="board-wrap board-wrap-player">
           <div id="review-eval" class="review-eval" role="img" aria-label="Stockfish evaluation" hidden>
             <div class="review-eval-white"></div>
             <span id="review-eval-score" class="review-eval-score"></span>
           </div>
           <div class="board-frame" id="board-frame">
-            <chess-board id="board" draggable-pieces></chess-board>
+            <!-- standard-opening -->
+            <chess-board id="board" position="start" draggable-pieces hidden></chess-board>
             <div class="move-hint-layer" id="move-hint-layer" aria-hidden="true"></div>
           </div>
         </div>
@@ -51,7 +53,7 @@
               </select>
             </label>
           </div>
-          <button id="new-game" type="button">Start Game</button>
+          <button id="new-game" type="button" disabled>Start Game</button>
           <form class="pages-model-move" hidden>
             <label><span id="ai-move-label">AI move</span>
               <input name="move" required autocomplete="off" placeholder="e.g. Nf6 or g8f6">
