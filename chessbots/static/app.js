@@ -74,13 +74,14 @@ async function request(path, options = {}) {
 async function loadState() {
   state.data = await request("/api/state");
   syncControls();
+  render();
   if (pagesApi) {
-    boardEl.hidden = false;
+    await boardEl.updateComplete;
+    boardEl.removeAttribute("aria-hidden");
     document.getElementById("standard-opening")?.setAttribute("hidden", "");
     document.querySelector(".startup-progress")?.setAttribute("hidden", "");
     newGameEl.disabled = false;
   }
-  render();
 }
 
 function syncControls() {
@@ -785,7 +786,7 @@ stockgptCopyButtonEl?.addEventListener("click", async () => {
 boardEl.addEventListener("drag-start", (event) => {
   const source = event.detail.source;
   const legalMap = state.data?.legal_moves || {};
-  if (state.movePending || state.pendingPromotionMoves.length || !legalMap[source]?.length) {
+  if (boardEl.hasAttribute("aria-hidden") || state.movePending || state.pendingPromotionMoves.length || !legalMap[source]?.length) {
     event.preventDefault();
     return;
   }

@@ -2,12 +2,13 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.request import urlretrieve
+from urllib.request import urlopen, urlretrieve
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,15 +111,32 @@ def build(hydrochess: Path | None = None) -> None:
 
 
 def standard_opening() -> str:
-    pieces = {"K": 9812, "Q": 9813, "R": 9814, "B": 9815, "N": 9816, "P": 9817}
+    sprite_module = "https://unpkg.com/chessboard-element@1.2.0/lib/wikipedia-pieces-svg.js"
+    with urlopen(sprite_module, timeout=30) as response:
+        source = response.read().decode("utf-8")
+    sprites = dict(re.findall(r"([wb][KQRBNP]): svg `([^`]+)`", source))
+    if len(sprites) != 12:
+        raise ValueError("Could not find all twelve Standard chessboard sprites.")
+    symbols = "".join(
+        f'<symbol id="opening-{name}" viewBox="0 0 45 45">{graphic}</symbol>'
+        for name, graphic in sprites.items()
+    )
     ranks = ("rnbqkbnr", "pppppppp", "........", "........", "........", "........", "PPPPPPPP", "RNBQKBNR")
     squares = []
     for row, rank in enumerate(ranks):
         for col, piece in enumerate(rank):
-            glyph = f"&#{pieces[piece.upper()] + (6 if piece.islower() else 0)};" if piece != "." else ""
             shade = "dark" if (row + col) % 2 else "light"
-            squares.append(f'<span class="{shade}">{glyph}</span>')
-    return '<div id="standard-opening" class="standard-opening" aria-hidden="true">' + "".join(squares) + "</div>"
+            content = ""
+            if piece != ".":
+                name = ("w" if piece.isupper() else "b") + piece.upper()
+                content = f'<svg class="opening-piece" viewBox="0 0 45 45"><use href="#opening-{name}"/></svg>'
+            if col == 0:
+                content += f'<span class="opening-rank">{8 - row}</span>'
+            if row == 7:
+                content += f'<span class="opening-file">{"abcdefgh"[col]}</span>'
+            squares.append(f'<div class="{shade}">{content}</div>')
+    definitions = f'<svg class="opening-definitions" width="0" height="0" aria-hidden="true"><defs>{symbols}</defs></svg>'
+    return definitions + '<div id="standard-opening" class="standard-opening" aria-hidden="true">' + "".join(squares) + "</div>"
 
 
 def add_styles(html: str) -> str:

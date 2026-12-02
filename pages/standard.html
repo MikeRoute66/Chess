@@ -25,7 +25,7 @@
           </div>
           <div class="board-frame" id="board-frame">
             <!-- standard-opening -->
-            <chess-board id="board" position="start" draggable-pieces hidden></chess-board>
+            <chess-board id="board" position="start" aria-hidden="true" draggable-pieces></chess-board>
             <div class="move-hint-layer" id="move-hint-layer" aria-hidden="true"></div>
           </div>
         </div>
@@ -71,6 +71,8 @@
             <summary>Game details</summary>
             <ol id="move-list" class="move-list"></ol>
             <p id="fen"></p>
+            <small>Piece artwork by <a href="https://commons.wikimedia.org/wiki/User:Cburnett">Colin M. L. Burnett</a>
+              (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>).</small>
           </details>
         </section>
       </aside>

@@ -23,10 +23,10 @@ export function renderPiece(pieceCode, host) {
     <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
       <text
         x="50"
-        y="84"
+        y="77"
         text-anchor="middle"
-        font-size="130"
-        font-family="Georgia, 'Times New Roman', serif"
+        font-size="68"
+        font-family="'Segoe UI Symbol', Georgia, 'Times New Roman', serif"
         fill="${isWhite ? "#1f4fcf" : "#171717"}"
         stroke="${isWhite ? "#081126" : "#f3efe7"}"
         stroke-width="${isWhite ? "1.5" : "1.0"}"
