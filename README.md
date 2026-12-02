@@ -24,9 +24,9 @@ and the stronger candidates survive tournament play.
 
 ## GitHub Pages
 
-The browser edition runs from static files. It includes games against
-browser-based Stockfish, manual model moves in ChatGPT, StockGPT, and AI
-mania, completed-game replay with evaluations, and Alexandria. The Pages build
+The browser edition opens with two modes, Standard and Alexandria. In Standard,
+each color can be Human, AI (enter a model's move), or Engine (browser
+Stockfish). Completed games support replay with evaluations. The Pages build
 defaults Alexandria's Black side to the modified HydroChess engine, running
 in a browser worker. The desktop launcher supports the native HydroChess CLI,
 the GGUF models in `C:\llama`, MCP, and training.

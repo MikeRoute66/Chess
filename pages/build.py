@@ -20,14 +20,8 @@ def build(hydrochess: Path | None = None) -> None:
     static = ROOT / "chessbots" / "static"
     for name in ("app.js", "styles.css"):
         shutil.copy2(static / name, OUTPUT / name)
-    html = (static / "index.html").read_text(encoding="utf-8")
-    html = html.replace('<html lang="en">', '<html lang="en" data-pages>')
-    html = html.replace('href="/styles.css"', 'href="./styles.css"')
-    html = html.replace('src="/app.js"', 'src="./app.js"')
-    html = html.replace(">Human Play<", ">Browser Edition<")
-    html = html.replace("<h1>ChessBots Arena</h1>", '<h1>ChessBots Arena</h1><a class="site-switch" href="./alexandria.html">Play Alexandria</a>')
-    html = html.replace("chessboard-element?module", "chessboard-element@1.2.0?module")
-    (OUTPUT / "index.html").write_text(add_styles(html), encoding="utf-8")
+    for name in ("index.html", "standard.html"):
+        shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
     (OUTPUT / ".nojekyll").touch()
     shutil.copy2(ROOT / "pages" / "pages.css", OUTPUT / "pages.css")
 
@@ -35,7 +29,17 @@ def build(hydrochess: Path | None = None) -> None:
     civ = civ.replace('<html lang="en">', '<html lang="en" data-pages>')
     civ = civ.replace('href="/chess_civ.css"', 'href="./chess_civ.css"')
     civ = civ.replace('src="/chess_civ.js"', 'src="./chess_civ.js"')
-    civ = civ.replace('<h1>Alexandria</h1>', '<h1>Alexandria</h1><a class="site-switch" href="./index.html">ChessBots Arena</a>')
+    civ = civ.replace('<h1>Alexandria</h1>', '<h1>Alexandria</h1><a class="site-switch" href="./index.html">ChessBots</a>')
+    civ = civ.replace('          <p class="eyebrow">Expanding Prototype</p>\n', '')
+    civ = civ.replace('          <p class="subtitle">Boards now spawn wherever a piece could theoretically move. Navigate the signed world with scroll, drag, and free zoom.</p>\n', '')
+    civ = civ.replace('<h2>Game Setup</h2>', '<h2>Players</h2>')
+    civ = civ.replace('              <label>\n                <span>Search Mode</span>', '              <details class="game-details"><summary>Options</summary>\n              <label>\n                <span>Search Mode</span>')
+    civ = civ.replace('            </div>\n            <button id="new-game"', '              </details>\n            </div>\n            <button id="new-game"')
+    civ = civ.replace('<section class="card">\n            <h2>State</h2>', '<section class="card">')
+    civ = civ.replace('<p id="turn">Turn: -</p>\n            <p id="position">Position: -</p>', '<details class="game-details"><summary>Position</summary><p id="turn">Turn: -</p><p id="position">Position: -</p></details>')
+    civ = civ.replace('<section class="card">\n            <h2>Moves</h2>\n            <ol id="move-list" class="move-list"></ol>\n          </section>', '<details class="card game-details"><summary>Moves</summary><ol id="move-list" class="move-list"></ol></details>')
+    civ = civ.replace('<section class="card">\n            <h2>Notes</h2>', '<details class="card game-details"><summary>How to play</summary>')
+    civ = civ.replace('</section>\n        </aside>', '</details>\n        </aside>')
     civ = civ.replace('                  <option value="hydro">HydroChess</option>\n', '')
     if hydrochess is None:
         civ = civ.replace('<option value="local">Local Engine</option>\n                  <option value="hydro" selected>HydroChess</option>', '<option value="local" selected>Local Engine</option>')
@@ -43,14 +47,13 @@ def build(hydrochess: Path | None = None) -> None:
     else:
         civ = civ.replace("data-pages>", "data-pages data-hydrochess>")
         civ = civ.replace(
-            '<h2>Notes</h2>',
-            '<h2>Notes</h2><p class="muted">Move a piece onto a neighboring board to reveal Black pieces. '
+            '<summary>How to play</summary>',
+            '<summary>How to play</summary><p class="muted">Move a piece onto a neighboring board to reveal Black pieces. '
             'HydroChess takes over when Black has a move.</p>',
         )
         civ = civ.replace(
-            '<a class="site-switch" href="./index.html">ChessBots Arena</a>',
-            '<a class="site-switch" href="./index.html">ChessBots Arena</a> '
-            '<a class="site-switch" href="./hydrochess/source.zip">HydroChess source</a>',
+            '<summary>How to play</summary>',
+            '<summary>How to play</summary><p><a class="site-switch" href="./hydrochess/source.zip">HydroChess source</a></p>',
         )
         target = OUTPUT / "hydrochess"
         target.mkdir(exist_ok=True)

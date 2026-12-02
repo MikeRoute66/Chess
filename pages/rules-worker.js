@@ -29,12 +29,11 @@ def dispatch(action, value):
         return dispatch_civ(action.removeprefix("civ:"), value)
     if action == "new":
         return game.new_game(value)
-    if action == "user":
-        return game.record_user_move(value)
-    if action == "engine":
+    if action in ("user", "engine"):
         if chess.Move.from_uci(value) not in game.session.board.legal_moves:
-            raise ValueError("Stockfish returned an illegal move.")
-        return game.play_ai_move(value)
+            raise ValueError("Illegal move.")
+        game.session.user_color = game.session.board.turn
+        return game.record_user_move(value)
     if action == "model":
         return game.play_ai_move(value)
     board = chess.Board(value)

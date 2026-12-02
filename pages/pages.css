@@ -25,3 +25,43 @@
 [data-hydrochess] .turn-timer:first-child {
   display: none;
 }
+
+.mode-home {
+  width: min(100% - 2rem, 43rem);
+  margin: clamp(4rem, 14vh, 10rem) auto;
+}
+
+.mode-home h1 { margin-bottom: 1.75rem; }
+
+.mode-links, .side-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.mode-link {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1.4rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.mode-link:hover, .mode-link:focus-visible { border-color: var(--accent-soft); }
+.mode-link strong { font-size: 1.6rem; }
+.mode-link span:last-child { color: var(--muted); }
+.mode-icon { font-size: 2.6rem; color: var(--accent-soft); }
+
+[data-pages] [hidden] { display: none; }
+[data-pages] .site-switch { margin: 0 0 .65rem; }
+[data-pages] .status-pill { white-space: normal; text-align: right; }
+.game-details { margin-top: .85rem; }
+.game-details summary { cursor: pointer; color: var(--muted); }
+.game-details[open] summary { margin-bottom: .65rem; }
+.game-details #fen, .game-details #position { overflow-wrap: anywhere; font-size: .85rem; }
+[data-pages] .toolbar-note { display: none; }
+
+@media (max-width: 520px) {
+  .mode-links { grid-template-columns: 1fr; }
+  .standard-shell .board-panel { padding: .75rem; }
+}

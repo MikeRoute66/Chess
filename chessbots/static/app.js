@@ -73,6 +73,10 @@ async function loadState() {
 }
 
 function syncControls() {
+  if (pagesApi) {
+    pagesApi.syncControls(state.data);
+    return;
+  }
   syncSelect(enginePathEl, state.data.engines || [], state.data.engine_path);
   syncPresetSelect(
     difficultyEl,
@@ -100,7 +104,6 @@ function syncControls() {
   if (maniaOption) {
     maniaOption.disabled = !state.data.bridge_modes?.mania_enabled;
   }
-  if (pagesApi && localOption) localOption.hidden = true;
   const requestedOpponent = query.get("opponent");
   const canUseRequestedChatgpt = requestedOpponent === "chatgpt" && state.data.bridge_modes?.enabled;
   const canUseRequestedStockgpt = requestedOpponent === "stockgpt" && state.data.bridge_modes?.stock_enabled;
@@ -294,8 +297,8 @@ function renderMeta() {
   const displayedTurn = fenParts[1] === "b" ? "black" : "white";
   const history = state.data.board.history_fens || [];
   statusEl.textContent = state.data.status;
-  resultEl.textContent = state.data.result || "Game in progress.";
-  turnEl.textContent = `Turn: ${displayedTurn}`;
+  if (resultEl) resultEl.textContent = state.data.result || "Game in progress.";
+  if (turnEl) turnEl.textContent = `Turn: ${displayedTurn}`;
   fenEl.textContent = `FEN: ${displayedFen}`;
   if (!state.data.result || history.length < 2) {
     replayInfoEl.textContent = "Live";
@@ -307,6 +310,10 @@ function renderMeta() {
     replayInfoEl.textContent = `${shownIndex + 1}/${history.length}${state.replayIndex === null ? " Final" : ""}`;
     replayPrevEl.disabled = shownIndex <= 0;
     replayNextEl.disabled = state.replayIndex === null;
+  }
+  if (pagesApi) {
+    replayInfoEl.parentElement.hidden = !state.data.result || history.length < 2;
+    return;
   }
   if (state.data.clocks?.enabled === false) {
     whiteClockEl.textContent = "--:--";
@@ -330,6 +337,7 @@ function renderMoves() {
 }
 
 function renderStockGptCopyPanel() {
+  if (!stockgptCopyPanelEl) return;
   const move = state.data?.last_opponent_move_text || state.data?.last_opponent_move || "";
   const usesClipboard = state.data?.opponent_kind === "ai-mania"
     || (state.data?.opponent_kind === "stockgpt" && state.data.stockgpt_model === "clipboard");
@@ -689,14 +697,14 @@ promotionModalEl.addEventListener("click", (event) => {
 });
 
 newGameEl.addEventListener("click", async () => {
-  if (opponentKindEl.value === "stockgpt" && !stockgptModelEl.value) {
+  if (opponentKindEl?.value === "stockgpt" && !stockgptModelEl.value) {
     statusEl.textContent = "Choose a model before starting StockGPT.";
     return;
   }
   try {
     state.data = await request("/api/new-game", {
       method: "POST",
-      body: JSON.stringify({
+      body: JSON.stringify(pagesApi ? pagesApi.gameOptions() : {
         opponent_kind: opponentKindEl.value,
         stockgpt_model: opponentKindEl.value === "stockgpt" ? stockgptModelEl.value : null,
         engine_path: enginePathEl.value,
@@ -716,7 +724,7 @@ newGameEl.addEventListener("click", async () => {
   }
 });
 
-opponentKindEl.addEventListener("change", toggleOpponentControls);
+opponentKindEl?.addEventListener("change", toggleOpponentControls);
 
 moveHintLayerEl.addEventListener("click", (event) => {
   event.preventDefault();
@@ -724,7 +732,7 @@ moveHintLayerEl.addEventListener("click", (event) => {
   handleBoardSquareClick(square);
 });
 
-stockgptCopyButtonEl.addEventListener("click", async () => {
+stockgptCopyButtonEl?.addEventListener("click", async () => {
   const move = state.data?.last_opponent_move_text || state.data?.last_opponent_move || "";
   if (!move) {
     return;
@@ -785,7 +793,7 @@ loadState().catch((error) => {
   statusEl.textContent = error.message;
 });
 
-if (query.get("opponent") === "chatgpt" || query.get("opponent") === "stockgpt" || query.get("opponent") === "ai-mania") {
+if (!pagesApi && ["chatgpt", "stockgpt", "ai-mania"].includes(query.get("opponent"))) {
   window.addEventListener(
     "load",
     async () => {

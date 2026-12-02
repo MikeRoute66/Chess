@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-pages>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Standard | ChessBots</title>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./pages.css">
+  </head>
+  <body>
+    <main class="app-shell standard-shell">
+      <section class="board-panel" aria-label="Chessboard">
+        <header class="board-header">
+          <div>
+            <a class="site-switch" href="./index.html">ChessBots</a>
+            <h1>Standard</h1>
+          </div>
+          <div id="status" class="status-pill" role="status">Loading</div>
+        </header>
+        <div class="board-wrap board-wrap-player">
+          <div id="review-eval" class="review-eval" role="img" aria-label="Stockfish evaluation" hidden>
+            <div class="review-eval-white"></div>
+            <span id="review-eval-score" class="review-eval-score"></span>
+          </div>
+          <div class="board-frame" id="board-frame">
+            <chess-board id="board" draggable-pieces></chess-board>
+            <div class="move-hint-layer" id="move-hint-layer" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="replay-controls board-replay-controls" hidden>
+          <button id="replay-prev" type="button" class="secondary-button" aria-label="Previous position">&larr;</button>
+          <span id="replay-info">Live</span>
+          <button id="replay-next" type="button" class="secondary-button" aria-label="Next position">&rarr;</button>
+        </div>
+      </section>
+      <aside class="side-panel">
+        <section class="card">
+          <div class="side-selects">
+            <label>White
+              <select id="white-player">
+                <option value="human">Human</option>
+                <option value="ai">AI</option>
+                <option value="engine">Engine</option>
+              </select>
+            </label>
+            <label>Black
+              <select id="black-player">
+                <option value="human">Human</option>
+                <option value="ai">AI</option>
+                <option value="engine" selected>Engine</option>
+              </select>
+            </label>
+          </div>
+          <button id="new-game" type="button">Start Game</button>
+          <form class="pages-model-move" hidden>
+            <label><span id="ai-move-label">AI move</span>
+              <input name="move" required autocomplete="off" placeholder="e.g. Nf6 or g8f6">
+            </label>
+            <button type="submit" class="secondary-button">Play move</button>
+            <span role="status"></span>
+          </form>
+          <details class="game-details">
+            <summary>Options</summary>
+            <label>Stockfish strength
+              <select id="difficulty"></select>
+            </label>
+          </details>
+          <details class="game-details">
+            <summary>Game details</summary>
+            <ol id="move-list" class="move-list"></ol>
+            <p id="fen"></p>
+          </details>
+        </section>
+      </aside>
+    </main>
+    <div class="promotion-modal hidden" id="promotion-modal">
+      <div class="promotion-box">
+        <h3>Choose Promotion</h3>
+        <div class="promotion-buttons" id="promotion-buttons"></div>
+      </div>
+    </div>
+    <script type="module" src="https://unpkg.com/chessboard-element@1.2.0?module"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

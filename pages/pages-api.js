@@ -10,7 +10,7 @@ const names = { q: "queen", r: "rook", b: "bishop", n: "knight" };
 let engine;
 let engineQueue = Promise.resolve();
 
-function analyze(fen, { nodes, skill = 20 } = {}) {
+function analyze(fen, { skill = 20 } = {}) {
   const search = engineQueue.then(() => new Promise((resolve, reject) => {
     if (!engine) engine = new Worker("./stockfish-19-lite-single.js");
     let score;
@@ -39,7 +39,7 @@ function analyze(fen, { nodes, skill = 20 } = {}) {
     };
     engine.postMessage(`setoption name Skill Level value ${skill}`);
     engine.postMessage(`position fen ${fen}`);
-    engine.postMessage(nodes ? `go nodes ${nodes}` : "go movetime 200");
+    engine.postMessage("go movetime 200");
   }));
   engineQueue = search.catch(() => {});
   return search;
@@ -56,31 +56,26 @@ function serialize(run) {
 const initialized = serialize(() => newGame({}));
 
 async function newGame(options) {
-  const mode = ["engine", "chatgpt", "stockgpt", "ai-mania"].includes(options.opponent_kind)
-    ? options.opponent_kind : "engine";
-  const color = options.color === "black" ? "black" : "white";
-  const rulesColor = mode === "stockgpt" ? (color === "white" ? "black" : "white") : color;
-  const snapshot = await callRules("new", rulesColor);
+  const players = {white: "human", black: "engine"};
+  for (const color of ["white", "black"]) {
+    if (["human", "ai", "engine"].includes(options[color])) players[color] = options[color];
+  }
+  const snapshot = await callRules("new", "white");
   game = {
-    id: ++gameId, mode, color,
+    id: ++gameId, players,
+    color: players.black === "human" && players.white !== "human" ? "black" : "white",
     difficulty: levels.find(level => level.key === options.difficulty) || levels[1],
-    nodes: Math.max(1, Math.min(100000, Math.trunc(Number(options.engine_node_limit)) || 1000)),
     history: [snapshot.fen], snapshot, scores: new Map(),
-    lastMove: null, error: null,
+    error: null,
   };
   queueEngineTurn(game);
   return state();
 }
 
-function shouldPlayEngine(current) {
-  const snapshot = current.snapshot;
-  if (snapshot.result) return false;
-  if (current.mode === "engine") return snapshot.turn !== current.color;
-  return current.mode === "stockgpt" && snapshot.turn !== current.color;
-}
-
 function queueEngineTurn(current) {
-  if (shouldPlayEngine(current)) void playEngineTurn(current);
+  if (!current.snapshot.result && current.players[current.snapshot.turn] === "engine") {
+    void playEngineTurn(current);
+  }
 }
 
 async function playEngineTurn(current) {
@@ -88,12 +83,12 @@ async function playEngineTurn(current) {
     const fen = current.snapshot.fen;
     const valid = await callRules("valid", fen);
     if (!valid.valid) throw new Error("Stockfish cannot play this nonstandard position.");
-    const settings = current.mode === "stockgpt" ? { nodes: current.nodes } : { skill: current.difficulty.skill };
-    const { move } = await analyze(fen, settings);
+    if (game !== current) return;
+    const { move } = await analyze(fen, { skill: current.difficulty.skill });
     await serialize(async () => {
       if (game !== current || current.snapshot.fen !== fen) return;
-      const action = current.mode === "stockgpt" ? "user" : "engine";
-      record(await callRules(action, move), true);
+      record(await callRules("engine", move));
+      queueEngineTurn(current);
     });
   } catch (error) {
     if (game === current) game.error = error.message;
@@ -101,19 +96,14 @@ async function playEngineTurn(current) {
 }
 
 function awaitingModel() {
-  const { mode, color, snapshot } = game;
-  return !snapshot.result && (
-    mode === "ai-mania" || (mode === "stockgpt" && snapshot.turn === color)
-    || (mode === "chatgpt" && snapshot.turn !== color)
-  );
+  return game && !game.snapshot.result && game.players[game.snapshot.turn] === "ai";
 }
 
-function record(snapshot, opponentMove) {
+function record(snapshot) {
   const { pre_forced_result_fen: before } = snapshot;
   if (before && !game.history.includes(before)) game.history.push(before);
   if (game.history.at(-1) !== snapshot.fen) game.history.push(snapshot.fen);
   game.snapshot = snapshot;
-  game.lastMove = opponentMove ? snapshot.last_move_san : null;
   game.error = null;
 }
 
@@ -122,12 +112,13 @@ function resultCode(result) {
 }
 
 function state() {
-  const { snapshot, mode, color } = game;
+  const { snapshot, players, color } = game;
   const result = snapshot.result
     ? `${snapshot.result.winner ? `${snapshot.result.winner} wins` : "Draw"} by ${snapshot.result.termination}`
     : null;
   const legal = {};
-  const humanTurn = !result && ["engine", "chatgpt"].includes(mode) && snapshot.turn === color;
+  const humanTurn = !result && players[snapshot.turn] === "human";
+  const side = snapshot.turn === "white" ? "White" : "Black";
   if (humanTurn) {
     for (const move of snapshot.legal_moves) {
       (legal[move.from] ??= []).push({
@@ -139,14 +130,10 @@ function state() {
   }
   return {
     game_id: game.id, board: { fen: snapshot.fen, moves: snapshot.moves_san, history_fens: [...game.history] },
-    human_color: color, opponent_kind: mode, stockgpt_model: mode === "stockgpt" ? "clipboard" : null,
-    engines: ["Browser Stockfish"], engine_path: "Browser Stockfish",
-    engine_node_limit: mode === "stockgpt" ? game.nodes : null,
+    human_color: color, players,
     difficulty_presets: levels, difficulty_preset: game.difficulty.key,
-    time_controls: [], clocks: { enabled: false }, legal_moves: legal, result,
-    status: result || game.error || (humanTurn ? "Your turn" : awaitingModel() ? "Enter the model's move" : "Stockfish thinking"),
-    last_opponent_move_text: game.lastMove,
-    bridge_modes: { enabled: true, stock_enabled: true, mania_enabled: true },
+    legal_moves: legal, result,
+    status: result || game.error || (humanTurn ? `${side} to move` : awaitingModel() ? `${side} AI to move` : `${side} engine thinking`),
   };
 }
 
@@ -183,11 +170,10 @@ export async function request(path, options) {
       return serialize(() => newGame(JSON.parse(options.body)));
     case "/api/move":
       return serialize(async () => {
-        if (game.snapshot.result || !["engine", "chatgpt"].includes(game.mode) ||
-            game.snapshot.turn !== game.color) throw new Error("It is not your turn.");
+        if (game.snapshot.result || game.players[game.snapshot.turn] !== "human") throw new Error("It is not a human turn.");
         const { uci } = JSON.parse(options.body);
         if (!game.snapshot.legal_moves.some(move => move.uci === uci)) throw new Error("Illegal move.");
-        record(await callRules("user", uci), false);
+        record(await callRules("user", uci));
         queueEngineTurn(game);
         return state();
       });
@@ -198,24 +184,33 @@ export async function request(path, options) {
   }
 }
 
-const form = document.createElement("form");
-form.className = "pages-model-move";
-form.hidden = true;
-form.innerHTML = `
-  <label>Model move <input name="move" required autocomplete="off" placeholder="e.g. Nf6 or g8f6"></label>
-  <button type="submit" class="secondary-button">Play move</button>
-  <span role="status"></span>`;
-const copyPanel = document.getElementById("stockgpt-copy-panel");
-copyPanel.after(form);
+const form = document.querySelector(".pages-model-move");
+const whitePlayer = document.getElementById("white-player");
+const blackPlayer = document.getElementById("black-player");
+const difficulty = document.getElementById("difficulty");
+const aiLabel = document.getElementById("ai-move-label");
+
+export function syncControls(data) {
+  whitePlayer.value = data.players.white;
+  blackPlayer.value = data.players.black;
+  difficulty.replaceChildren(...data.difficulty_presets.map(level => new Option(level.label, level.key)));
+  difficulty.value = data.difficulty_preset;
+}
+
+export function gameOptions() {
+  return {white: whitePlayer.value, black: blackPlayer.value, difficulty: difficulty.value};
+}
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const message = form.querySelector('[role="status"]');
   const button = form.querySelector("button");
+  const submittingGame = game;
   button.disabled = true;
   try {
     await serialize(async () => {
-      if (!awaitingModel()) throw new Error("It is not the model's turn.");
-      record(await callRules("model", form.elements.move.value.trim()), true);
+      if (game !== submittingGame || !awaitingModel()) throw new Error("It is not the model's turn.");
+      record(await callRules("model", form.elements.move.value.trim()));
       queueEngineTurn(game);
     });
     form.reset();
@@ -228,6 +223,8 @@ form.addEventListener("submit", async event => {
 });
 
 export function render() {
-  const isManualMode = game && ["chatgpt", "stockgpt", "ai-mania"].includes(game.mode);
-  form.hidden = !isManualMode || !awaitingModel();
+  form.hidden = !awaitingModel();
+  if (!form.hidden) {
+    aiLabel.textContent = game.snapshot.turn === "white" ? "White AI move" : "Black AI move";
+  }
 }
