@@ -1,11 +1,11 @@
 const PIECE_SYMBOLS = {
-  wP: "♟",
+  wP: "\u2659\uFE0E",
   wN: "♞",
   wB: "♝",
   wR: "♜",
   wQ: "♛",
   wK: "♚",
-  bP: "♟",
+  bP: "\u265F\uFE0E",
   bN: "♞",
   bB: "♝",
   bR: "♜",
