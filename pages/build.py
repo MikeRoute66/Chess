@@ -27,7 +27,10 @@ def build(hydrochess: Path | None = None) -> None:
         shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
     definitions, opening = standard_opening()
     three = (ROOT / "pages" / "three-player.html").read_text(encoding="utf-8")
-    (OUTPUT / "three-player.html").write_text(three.replace("<!-- three-player-sprites -->", definitions), encoding="utf-8")
+    three_styles = (ROOT / "pages" / "three-player.css").read_text(encoding="utf-8")
+    three = three.replace("<!-- three-player-styles -->", f"<style>{three_styles}</style>")
+    three = three.replace("<!-- three-player-sprites -->", definitions)
+    (OUTPUT / "three-player.html").write_text(three, encoding="utf-8")
     standard = (ROOT / "pages" / "standard.html").read_text(encoding="utf-8")
     (OUTPUT / "standard.html").write_text(
         standard.replace("<!-- standard-opening -->", definitions + opening), encoding="utf-8"
