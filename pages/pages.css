@@ -155,5 +155,23 @@
 #three-promotion-choices { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
 
 @media (max-width: 650px) {
-  .mode-links-three, .three-boards { grid-template-columns: 1fr; }
+  .mode-links-three { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 650px), (orientation: landscape) and (max-height: 520px) {
+  .three-player-shell { width: min(100% - 1rem, 64rem); margin: .65rem auto; }
+  .three-player-shell .board-header { gap: .5rem; margin-bottom: .6rem; }
+  .three-player-shell h1 { font-size: clamp(1.2rem, 6vw, 1.75rem); line-height: 1.05; }
+  .three-player-shell .status-pill { max-width: 48%; padding: .35rem .5rem; font-size: .78rem; }
+  .three-session { gap: .4rem; padding: .45rem; align-items: center; }
+  .three-session input { width: 6.5rem; }
+  .three-session input, .three-session button { padding: .35rem .5rem; font-size: .8rem; }
+  .three-boards { gap: .35rem; margin: .6rem auto 0; }
+  .three-board-card { min-width: 0; padding: .25rem; border-radius: 8px; }
+  .three-board-card h2 { margin: .15rem 0 .35rem; text-align: center; font-size: .72rem; }
+  .three-grid { border-radius: 4px; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .three-boards { max-width: max(12rem, calc(200svh - 24rem)); }
 }
