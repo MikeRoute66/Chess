@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./pages.css">
   <!-- three-player-styles -->
   <script defer src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
-  <script type="module" src="./three-player.js?layout=2"></script>
+  <script type="module" src="./three-player.js?v=join-links"></script>
 </head>
 <body>
   <!-- three-player-sprites -->
@@ -19,11 +19,12 @@
     </header>
     <section id="three-lobby" class="card three-lobby" aria-label="Room setup">
       <button id="three-create" type="button">Create room</button>
-      <form id="three-join">
-        <label>Room code <input id="three-code" autocomplete="off" maxlength="10" required></label>
+      <form id="three-join" novalidate>
+        <label>Room code or invite link <input id="three-code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
         <button type="submit" class="secondary-button">Join room</button>
       </form>
       <button id="three-local" type="button" class="secondary-button">Play on this device</button>
+      <button id="three-cancel" type="button" class="secondary-button" hidden>Cancel</button>
     </section>
     <section id="three-session" class="card three-session" hidden aria-label="Current room">
       <span id="three-seat"></span>

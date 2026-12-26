@@ -6,8 +6,12 @@ const timeoutMs = 25000;
 // Set to an HTTPS endpoint returning {iceServers} to enable a TURN relay.
 const iceEndpoint = "";
 
-export function readRoomCode() {
-  const code = new URLSearchParams(location.hash.slice(1)).get("room");
+export function readRoomCode(value = location.href) {
+  let candidate = value.trim();
+  if (candidate.includes("#")) {
+    candidate = new URLSearchParams(candidate.slice(candidate.indexOf("#") + 1)).get("room") || "";
+  }
+  const code = candidate.toUpperCase().replace(/[\s-]/g, "");
   return codePattern.test(code) ? code : "";
 }
 
@@ -19,10 +23,6 @@ export function roomInvite(code) {
   const url = new URL(location.href);
   url.hash = new URLSearchParams({room: code});
   return url.href;
-}
-
-export function validRoomCode(code) {
-  return codePattern.test(code);
 }
 
 export function connectRoom({code, hosting, onWelcome, onState, onAction, onStatus, onClose, visibleSnapshot}) {

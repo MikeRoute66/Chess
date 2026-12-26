@@ -1,5 +1,5 @@
 import { callRules } from "./rules-client.js";
-import { connectRoom, readRoomCode, roomCode, roomInvite, validRoomCode } from "./three-player-room.js";
+import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=join-links";
 
 const byId = id => document.getElementById(`three-${id}`);
 const status = byId("status");
@@ -27,7 +27,10 @@ function visibleSnapshot(snapshot, seat) {
 }
 
 function lockLobby(disabled) {
-  for (const button of lobby.querySelectorAll("button")) button.disabled = disabled;
+  for (const control of lobby.querySelectorAll("button, input")) {
+    if (control !== byId("cancel")) control.disabled = disabled;
+  }
+  byId("cancel").hidden = !disabled;
 }
 
 function close(message) {
@@ -244,9 +247,14 @@ byId("local").addEventListener("click", () => open({local: true}));
 byId("create").addEventListener("click", () => open({hosting: true, code: roomCode()}));
 byId("join").addEventListener("submit", event => {
   event.preventDefault();
-  const code = codeInput.value.trim().toUpperCase();
-  if (validRoomCode(code)) open({code});
-  else status.textContent = "Enter the 10-character room code.";
+  const code = readRoomCode(codeInput.value);
+  if (!code) {
+    status.textContent = "Enter the full 10-character room code or paste the invite link.";
+    codeInput.focus();
+    return;
+  }
+  codeInput.value = code;
+  open({code});
 });
 byId("copy").addEventListener("click", async () => {
   try {
@@ -256,6 +264,10 @@ byId("copy").addEventListener("click", async () => {
     invite.select();
     status.textContent = "Copy the selected room code.";
   }
+});
+byId("cancel").addEventListener("click", () => {
+  if (match?.link) match.link.close("Connection canceled.");
+  else close("Connection canceled.");
 });
 byId("leave").addEventListener("click", () => {
   if (match?.link) match.link.close("You left the room.");

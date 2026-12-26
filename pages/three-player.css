@@ -3,7 +3,12 @@
 .three-lobby, .three-session { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
 .three-lobby form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
 .three-lobby label { display: grid; gap: .3rem; }
-.three-session input, .three-lobby input { width: 9rem; }
+#three-code { width: min(100%, 16rem); }
+#three-invite {
+  box-sizing: content-box;
+  width: 10.5ch;
+  font-family: Consolas, "SF Mono", monospace;
+}
 .three-boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
 .three-board-card { padding: .85rem; }
 .three-board-card h2 { font-size: 1rem; margin-bottom: .7rem; }
@@ -50,7 +55,6 @@
   .three-player-shell h1 { font-size: clamp(1.2rem, 6vw, 1.75rem); line-height: 1.05; }
   .three-player-shell .status-pill { max-width: 48%; padding: .35rem .5rem; font-size: .78rem; }
   .three-session { gap: .4rem; padding: .45rem; align-items: center; }
-  .three-session input { width: 6.5rem; }
   .three-session input, .three-session button { padding: .35rem .5rem; font-size: .8rem; }
   .three-boards { gap: .35rem; margin: .6rem auto 0; }
   .three-board-card { min-width: 0; padding: .25rem; border-radius: 8px; }
