@@ -23,9 +23,14 @@ def build(hydrochess: Path | None = None) -> None:
     for name in ("app.js", "styles.css"):
         shutil.copy2(static / name, OUTPUT / name)
     shutil.copy2(ROOT / "pages" / "index.html", OUTPUT / "index.html")
+    for name in ("three-player.js", "three-player-room.js"):
+        shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
+    definitions, opening = standard_opening()
+    three = (ROOT / "pages" / "three-player.html").read_text(encoding="utf-8")
+    (OUTPUT / "three-player.html").write_text(three.replace("<!-- three-player-sprites -->", definitions), encoding="utf-8")
     standard = (ROOT / "pages" / "standard.html").read_text(encoding="utf-8")
     (OUTPUT / "standard.html").write_text(
-        standard.replace("<!-- standard-opening -->", standard_opening()), encoding="utf-8"
+        standard.replace("<!-- standard-opening -->", definitions + opening), encoding="utf-8"
     )
     (OUTPUT / ".nojekyll").touch()
     shutil.copy2(ROOT / "pages" / "pages.css", OUTPUT / "pages.css")
@@ -101,7 +106,7 @@ def build(hydrochess: Path | None = None) -> None:
             for path in Path(temp).glob("chess-*.dist-info/licenses/*"):
                 archive.write(path, "python-chess-license/" + path.name)
             archive.write(ROOT / "chessbots" / "chatgpt_mcp.py", "chatgpt_rules.py")
-            for name in ("__init__.py", "chess_civ.py", "hydrochess_bridge.py"):
+            for name in ("__init__.py", "chess_civ.py", "hydrochess_bridge.py", "three_player.py"):
                 archive.write(ROOT / "chessbots" / name, "chessbots/" + name)
 
     pyodide = OUTPUT / "pyodide"
@@ -110,7 +115,7 @@ def build(hydrochess: Path | None = None) -> None:
         download(f"{PYODIDE_RELEASE}/{name}", pyodide / name)
 
 
-def standard_opening() -> str:
+def standard_opening() -> tuple[str, str]:
     sprite_module = "https://unpkg.com/chessboard-element@1.2.0/lib/wikipedia-pieces-svg.js"
     with urlopen(sprite_module, timeout=30) as response:
         source = response.read().decode("utf-8")
@@ -136,7 +141,7 @@ def standard_opening() -> str:
                 content += f'<span class="opening-file">{"abcdefgh"[col]}</span>'
             squares.append(f'<div class="{shade}">{content}</div>')
     definitions = f'<svg class="opening-definitions" width="0" height="0" aria-hidden="true"><defs>{symbols}</defs></svg>'
-    return definitions + '<div id="standard-opening" class="standard-opening" aria-hidden="true">' + "".join(squares) + "</div>"
+    return definitions, '<div id="standard-opening" class="standard-opening" aria-hidden="true">' + "".join(squares) + "</div>"
 
 
 def add_styles(html: str) -> str:

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-pages>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3-player chess | ChessBots</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./pages.css">
+  <script defer src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <script type="module" src="./three-player.js"></script>
+</head>
+<body>
+  <!-- three-player-sprites -->
+  <main class="three-player-shell">
+    <header class="board-header">
+      <div><a class="site-switch" href="./index.html">ChessBots</a><h1>3-player chess</h1></div>
+      <div id="three-status" class="status-pill" role="status">Create or join a room</div>
+    </header>
+    <section id="three-lobby" class="card three-lobby" aria-label="Room setup">
+      <button id="three-create" type="button">Create room</button>
+      <form id="three-join">
+        <label>Room code <input id="three-code" autocomplete="off" maxlength="10" required></label>
+        <button type="submit" class="secondary-button">Join room</button>
+      </form>
+      <button id="three-local" type="button" class="secondary-button">Play on this device</button>
+    </section>
+    <section id="three-session" class="card three-session" hidden aria-label="Current room">
+      <span id="three-seat"></span>
+      <input id="three-invite" readonly aria-label="Room code" size="10">
+      <button id="three-copy" type="button" class="secondary-button">Copy invite</button>
+      <button id="three-leave" type="button" class="secondary-button">Leave</button>
+    </section>
+    <div id="three-boards" class="three-boards" hidden></div>
+    <dialog id="three-promotion">
+      <form method="dialog">
+        <h2>Promote pawn</h2>
+        <div id="three-promotion-choices"></div>
+        <button value="" class="secondary-button">Cancel</button>
+      </form>
+    </dialog>
+    <details class="game-details">
+      <summary>How to play</summary>
+      <p>Each player faces one opponent per board. Black's back rank is rotated so both sides see the same setup from their own seats.</p>
+      <p>A move repeats on your other board when the same kind of piece occupies the corresponding square. Both moves must be legal. If there is no matching piece, your king on the other board must still be safe.</p>
+      <p>A player with no legal move is eliminated. The remaining players continue on their shared board.</p>
+    </details>
+  </main>
+</body>
+</html>

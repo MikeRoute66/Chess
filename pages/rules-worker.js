@@ -14,6 +14,7 @@ import json
 
 game = None
 civ = None
+three_player = None
 hydro_enabled = False
 
 def search_hydro(icn, time_ms, depth):
@@ -29,7 +30,13 @@ def search_hydro(icn, time_ms, depth):
 def dispatch(action, value):
     if action.startswith("civ:"):
         return dispatch_civ(action.removeprefix("civ:"), value)
-    global game
+    global game, three_player
+    if action == "three:new":
+        from chessbots.three_player import ThreePlayerGame
+        three_player = ThreePlayerGame()
+        return three_player.snapshot()
+    if action == "three:move":
+        return three_player.play(**value.to_py())
     import chess
     if action == "new":
         from chatgpt_rules import ChatGPTChessController
