@@ -35,6 +35,7 @@ function close(message) {
   if (promotion.open) promotion.close();
   boards.replaceChildren();
   boards.hidden = true;
+  boards.style.removeProperty("display");
   session.hidden = true;
   lobby.hidden = false;
   lockLobby(false);
@@ -64,6 +65,8 @@ function render() {
 
   boards.replaceChildren();
   boards.hidden = false;
+  boards.style.display = "grid";
+  boards.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
   for (const [index, pair] of pairs.entries()) {
     const fen = game.boards[index];
     if (!pair.includes(seat) || !fen) continue;
@@ -72,14 +75,20 @@ function render() {
     section.className = "three-board-card card";
     const heading = document.createElement("h2");
     heading.textContent = `${player(white)} vs ${player(black)}`;
-    const grid = document.createElement("div");
+    const grid = document.createElement("table");
+    const body = grid.createTBody();
+    grid.style.cssText = "width:100%;table-layout:fixed;border-spacing:0";
     grid.className = "three-grid";
     grid.setAttribute("aria-label", heading.textContent);
     const position = fen.split(" ")[0].replaceAll("/", "").replace(/[1-8]/g, size => ".".repeat(Number(size)));
     const flipped = seat === black;
     const legal = canMove ? game.moves[index] || [] : [];
     const selected = room.selected?.board === index ? room.selected.square : null;
+    let rank;
     for (let offset = 0; offset < 64; offset++) {
+      if (offset % 8 === 0) rank = body.insertRow();
+      const cell = rank.insertCell();
+      cell.style.cssText = "width:12.5%;padding:0";
       const physical = flipped ? 63 - offset : offset;
       const row = Math.floor(physical / 8);
       const column = physical % 8;
@@ -88,6 +97,9 @@ function render() {
       const whitePiece = piece !== "." && piece === piece.toUpperCase();
       const button = document.createElement("button");
       button.type = "button";
+      // Keep square geometry even if a browser cached the older site styles.
+      button.style.cssText = "position:relative;display:block;width:100%;aspect-ratio:1;padding:0;border:0";
+      button.style.background = (row + column) % 2 ? "var(--board-dark, #a57149)" : "var(--board-light, #f0d8b5)";
       button.className = (row + column) % 2 ? "three-square dark" : "three-square light";
       const target = legal.some(move => move.from === selected && move.to === square);
       const source = legal.some(move => move.from === square);
@@ -98,10 +110,10 @@ function render() {
         `${square}, ${player(whitePiece ? white : black)} ${pieceNames[piece.toLowerCase()]}`);
       if (piece !== ".") {
         const id = (whitePiece ? "w" : "b") + piece.toUpperCase();
-        button.innerHTML = `<svg viewBox="0 0 45 45" aria-hidden="true"><use href="#opening-${id}"/></svg>`;
+        button.innerHTML = `<svg style="position:absolute;inset:0;width:100%;height:100%" viewBox="0 0 45 45" aria-hidden="true"><use href="#opening-${id}"/></svg>`;
       }
       button.addEventListener("click", () => select(index, square, legal));
-      grid.append(button);
+      cell.append(button);
     }
     section.append(heading, grid);
     boards.append(section);
