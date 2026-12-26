@@ -1,5 +1,5 @@
 import { callRules } from "./rules-client.js";
-import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=join-links";
+import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=invite-direct";
 
 const byId = id => document.getElementById(`three-${id}`);
 const status = byId("status");
@@ -49,9 +49,10 @@ function showSession(room) {
   lobby.hidden = true;
   session.hidden = false;
   invite.hidden = room.local;
-  byId("copy").hidden = room.local;
+  byId("copy").hidden = room.local || room.seat === undefined;
   invite.value = room.code || "";
-  byId("seat").textContent = room.local ? "Local game" : `You are ${player(room.seat)}`;
+  byId("seat").textContent = room.local ? "Local game"
+    : room.seat === undefined ? "Joining room" : `You are ${player(room.seat)}`;
 }
 
 function render() {
@@ -208,6 +209,7 @@ async function open({local = false, hosting = false, code = ""}) {
   match = room;
   lockLobby(true);
   status.textContent = local || hosting ? "Preparing boards..." : "Connecting to room...";
+  if (!local && !hosting) showSession(room);
   try {
     const snapshot = local || hosting ? await callRules("three:new", null) : null;
     if (match !== room) return;
@@ -245,8 +247,7 @@ async function open({local = false, hosting = false, code = ""}) {
 
 byId("local").addEventListener("click", () => open({local: true}));
 byId("create").addEventListener("click", () => open({hosting: true, code: roomCode()}));
-byId("join").addEventListener("submit", event => {
-  event.preventDefault();
+function joinRoom() {
   const code = readRoomCode(codeInput.value);
   if (!code) {
     status.textContent = "Enter the full 10-character room code or paste the invite link.";
@@ -255,6 +256,12 @@ byId("join").addEventListener("submit", event => {
   }
   codeInput.value = code;
   open({code});
+}
+byId("join-button").addEventListener("click", joinRoom);
+codeInput.addEventListener("keydown", event => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  joinRoom();
 });
 byId("copy").addEventListener("click", async () => {
   try {
@@ -275,7 +282,11 @@ byId("leave").addEventListener("click", () => {
 });
 function readInvite() {
   const code = readRoomCode();
-  if (code) codeInput.value = code;
+  if (!code || match) return;
+  codeInput.value = code;
+  open({code});
 }
 window.addEventListener("hashchange", readInvite);
+lockLobby(false);
+status.textContent = "Create or join a room";
 readInvite();

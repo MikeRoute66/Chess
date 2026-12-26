@@ -1,7 +1,7 @@
 .three-player-shell [hidden] { display: none; }
 .three-player-shell { width: calc(100% - 2rem); max-width: 64rem; margin: 2rem auto; }
 .three-lobby, .three-session { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
-.three-lobby form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.three-join { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
 .three-lobby label { display: grid; gap: .3rem; }
 #three-code { width: min(100%, 16rem); }
 #three-invite {

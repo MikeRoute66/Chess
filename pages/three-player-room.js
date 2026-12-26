@@ -20,7 +20,8 @@ export function roomCode() {
 }
 
 export function roomInvite(code) {
-  const url = new URL(location.href);
+  const url = new URL("./three-player.html", location.href);
+  url.searchParams.set("v", "invite-direct");
   url.hash = new URLSearchParams({room: code});
   return url.href;
 }

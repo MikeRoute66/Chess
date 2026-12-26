@@ -7,23 +7,24 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./pages.css">
   <!-- three-player-styles -->
-  <script defer src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
-  <script type="module" src="./three-player.js?v=join-links"></script>
+  <script defer src="./peerjs-1.5.5.min.js"></script>
+  <script type="module" src="./three-player.js?v=invite-direct"></script>
 </head>
 <body>
   <!-- three-player-sprites -->
   <main class="three-player-shell">
     <header class="board-header">
       <div><a class="site-switch" href="./index.html">ChessBots</a><h1>3-player chess</h1></div>
-      <div id="three-status" class="status-pill" role="status">Create or join a room</div>
+      <div id="three-status" class="status-pill" role="status">Loading room controls...</div>
     </header>
+    <noscript><p>Enable JavaScript to create or join a room.</p></noscript>
     <section id="three-lobby" class="card three-lobby" aria-label="Room setup">
-      <button id="three-create" type="button">Create room</button>
-      <form id="three-join" novalidate>
+      <button id="three-create" type="button" disabled>Create room</button>
+      <div id="three-join" class="three-join" role="group" aria-label="Join a room">
         <label>Room code or invite link <input id="three-code" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
-        <button type="submit" class="secondary-button">Join room</button>
-      </form>
-      <button id="three-local" type="button" class="secondary-button">Play on this device</button>
+        <button id="three-join-button" type="button" class="secondary-button" disabled>Join room</button>
+      </div>
+      <button id="three-local" type="button" disabled class="secondary-button">Play on this device</button>
       <button id="three-cancel" type="button" class="secondary-button" hidden>Cancel</button>
     </section>
     <section id="three-session" class="card three-session" hidden aria-label="Current room">
