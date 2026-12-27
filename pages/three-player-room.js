@@ -1,4 +1,4 @@
-const protocol = "three-player-chess-v1";
+const defaultProtocol = "three-player-chess-v1";
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const codePattern = new RegExp(`^[${alphabet}]{10}$`);
 const timeoutMs = 25000;
@@ -19,14 +19,17 @@ export function roomCode() {
   return Array.from(crypto.getRandomValues(new Uint8Array(10)), byte => alphabet[byte % 32]).join("");
 }
 
-export function roomInvite(code) {
-  const url = new URL("./three-player.html", location.href);
-  url.searchParams.set("v", "survivor-turn");
+export function roomInvite(code, page = "./three-player.html", version = "survivor-turn") {
+  const url = new URL(page, location.href);
+  url.searchParams.set("v", version);
   url.hash = new URLSearchParams({room: code});
   return url.href;
 }
 
-export function connectRoom({code, hosting, onWelcome, onState, onAction, onStatus, onClose, visibleSnapshot}) {
+export function connectRoom({code, hosting, onWelcome, onState, onAction, onStatus, onClose, visibleSnapshot,
+  protocol = defaultProtocol, guestSeats = [1, 2],
+  validSnapshot = state => Array.isArray(state?.boards) && state.boards.length === 3,
+}) {
   let peer, host, closed = false, joined = false, reconnect;
   const guests = new Map();
   const timer = setTimeout(() => close("Connection timed out. Some networks require a TURN relay."), timeoutMs);
@@ -63,7 +66,7 @@ export function connectRoom({code, hosting, onWelcome, onState, onAction, onStat
     link.on("open", () => {
       clearTimeout(wait);
       if (closed || link.label !== protocol) return link.close();
-      seat = [1, 2].find(index => !guests.has(index));
+      seat = guestSeats.find(index => !guests.has(index));
       if (seat === undefined) {
         send(link, {type: "rejected", message: "Room is full."});
         setTimeout(() => link.close(), 500);
@@ -100,14 +103,13 @@ export function connectRoom({code, hosting, onWelcome, onState, onAction, onStat
     host.on("data", message => {
       if (closed) return;
       if (message?.type === "rejected") return close(message.message);
-      if (message?.type === "welcome" && !joined && [1, 2].includes(message.seat)) {
+      if (message?.type === "welcome" && !joined && guestSeats.includes(message.seat)) {
         joined = true;
         clearTimeout(timer);
         onWelcome(message.seat);
       }
       if (!joined) return;
-      if (message?.type === "state" && Array.isArray(message.snapshot?.boards) &&
-          message.snapshot.boards.length === 3 && Number.isInteger(message.count)) {
+      if (message?.type === "state" && validSnapshot(message.snapshot) && Number.isInteger(message.count)) {
         onState(message.snapshot, message.count);
       }
       if (message?.type === "error") onStatus(message.message);

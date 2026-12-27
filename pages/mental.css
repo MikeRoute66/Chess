@@ -29,3 +29,5 @@
 #mental-status { margin: 0 0 .55rem; }
 .mental-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
 .mental-controls input { flex: 1; min-width: 0; font-size: 1rem; }
+
+#mental-room, #mental-online { margin-top: .75rem; }

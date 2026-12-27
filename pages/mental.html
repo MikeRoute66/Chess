@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./pages.css">
   <link rel="stylesheet" href="./mental.css">
-  <script type="module" src="./mental.js"></script>
+  <script defer src="./peerjs-1.5.5.min.js"></script>
+  <script type="module" src="./mental.js?v=rooms"></script>
 </head>
 <body>
   <main class="mental-shell">
@@ -32,6 +33,17 @@
         <button id="mental-restart" type="button" hidden>New game</button>
       </div>
     </form>
+    <form id="mental-room" class="mental-controls" hidden>
+      <button id="mental-host" type="button">Host room</button>
+      <input id="mental-code" aria-label="Room code or invite link" placeholder="Room code or invite link"
+        autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <button type="submit">Join</button>
+    </form>
+    <div id="mental-online" class="mental-controls" hidden>
+      <input id="mental-invite" aria-label="Invite link" readonly>
+      <button id="mental-copy" type="button">Copy invite</button>
+      <button id="mental-leave" type="button">Leave room</button>
+    </div>
     <noscript><p>Enable JavaScript to play.</p></noscript>
   </main>
 </body>
