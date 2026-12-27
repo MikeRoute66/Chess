@@ -1,5 +1,5 @@
 import { callRules } from "./rules-client.js";
-import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=invite-direct";
+import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=local-js";
 
 const byId = id => document.getElementById(`three-${id}`);
 const status = byId("status");
@@ -13,6 +13,8 @@ const pairs = [[0, 1], [1, 2], [2, 0]];
 const pieceNames = {k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn"};
 const files = "abcdefgh";
 let match;
+const onlineAvailable = typeof window.RTCPeerConnection === "function";
+const unavailable = "Online rooms require WebRTC. You can play locally on this device.";
 
 function player(seat) {
   return `Player ${seat + 1}`;
@@ -28,7 +30,9 @@ function visibleSnapshot(snapshot, seat) {
 
 function lockLobby(disabled) {
   for (const control of lobby.querySelectorAll("button, input")) {
-    if (control !== byId("cancel")) control.disabled = disabled;
+    if (control !== byId("cancel")) {
+      control.disabled = disabled || (!onlineAvailable && control !== byId("local"));
+    }
   }
   byId("cancel").hidden = !disabled;
 }
@@ -165,9 +169,11 @@ async function apply(room, seat, action) {
   if (match !== room || (!room.local && room.count !== 3)) throw new Error("Waiting for players.");
   if (!action || !Number.isInteger(action.index) || typeof action.uci !== "string" ||
       action.uci.length > 5 || !Number.isInteger(action.revision)) throw new Error("Invalid move.");
-  const snapshot = await callRules("three:move", {
-    seat, index: action.index, uci: action.uci, revision: action.revision,
-  });
+  const snapshot = room.localRules
+    ? room.localRules.play(seat, action.index, action.uci, action.revision)
+    : await callRules("three:move", {
+      seat, index: action.index, uci: action.uci, revision: action.revision,
+    });
   if (match !== room) return;
   if (room.local) receive(room, snapshot, 3);
   else room.link.update(snapshot);
@@ -205,13 +211,22 @@ function receive(room, snapshot, count) {
 
 async function open({local = false, hosting = false, code = ""}) {
   if (match) return;
+  if (!local && !onlineAvailable) {
+    status.textContent = unavailable;
+    return;
+  }
   const room = {local, hosting, code};
   match = room;
   lockLobby(true);
   status.textContent = local || hosting ? "Preparing boards..." : "Connecting to room...";
   if (!local && !hosting) showSession(room);
   try {
-    const snapshot = local || hosting ? await callRules("three:new", null) : null;
+    if (local) {
+      const { LocalThreePlayerGame } = await import("./three-player-local.js");
+      room.localRules = new LocalThreePlayerGame();
+    }
+    const snapshot = local ? room.localRules.snapshot()
+      : hosting ? await callRules("three:new", null) : null;
     if (match !== room) return;
     if (local) {
       showSession(room);
@@ -278,7 +293,7 @@ byId("cancel").addEventListener("click", () => {
 });
 byId("leave").addEventListener("click", () => {
   if (match?.link) match.link.close("You left the room.");
-  else close("Create or join a room");
+  else close(onlineAvailable ? "Create or join a room" : unavailable);
 });
 function readInvite() {
   const code = readRoomCode();
@@ -288,5 +303,5 @@ function readInvite() {
 }
 window.addEventListener("hashchange", readInvite);
 lockLobby(false);
-status.textContent = "Create or join a room";
+status.textContent = onlineAvailable ? "Create or join a room" : unavailable;
 readInvite();

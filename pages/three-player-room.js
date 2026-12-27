@@ -21,7 +21,7 @@ export function roomCode() {
 
 export function roomInvite(code) {
   const url = new URL("./three-player.html", location.href);
-  url.searchParams.set("v", "invite-direct");
+  url.searchParams.set("v", "local-js");
   url.hash = new URLSearchParams({room: code});
   return url.href;
 }

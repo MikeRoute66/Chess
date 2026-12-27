@@ -26,7 +26,10 @@ def build(hydrochess: Path | None = None) -> None:
     peerjs = "https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
     download(peerjs, OUTPUT / "peerjs-1.5.5.min.js")
     download("https://unpkg.com/peerjs@1.5.5/LICENSE", OUTPUT / "peerjs-license.txt")
-    for name in ("three-player.js", "three-player-room.js"):
+    chessjs = "https://unpkg.com/chess.js@1.4.0"
+    download(f"{chessjs}/dist/esm/chess.js", OUTPUT / "chess-1.4.0.js")
+    download(f"{chessjs}/LICENSE", OUTPUT / "chess-js-license.txt")
+    for name in ("three-player.js", "three-player-room.js", "three-player-local.js"):
         shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
     definitions, opening = standard_opening()
     three = (ROOT / "pages" / "three-player.html").read_text(encoding="utf-8")
