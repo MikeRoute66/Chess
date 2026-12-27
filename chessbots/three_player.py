@@ -77,6 +77,7 @@ class ThreePlayerGame:
         if selected is None:
             raise ValueError("That move is not legal across both boards.")
 
+        checkmated = set()
         for board_index, pair in enumerate(PAIRS):
             if seat not in pair or any(player not in self.active for player in pair):
                 continue
@@ -85,10 +86,13 @@ class ThreePlayerGame:
             view.turn = chess.WHITE
             if board_index in selected["boards"]:
                 view.push(chess.Move.from_uci(uci))
+                if view.is_checkmate():
+                    checkmated.add(pair[1] if white else pair[0])
             else:
                 view.push(chess.Move.null())
             self.boards[board_index] = player_view(view, white)
 
+        self.active = [player for player in self.active if player not in checkmated]
         self.revision += 1
         self.turn = self._next_player(seat)
         self._legal = self.legal_moves()

@@ -83,11 +83,15 @@ export class LocalThreePlayerGame {
     }
     const selected = this.moves[index]?.find(move => move.move === uci);
     if (!selected) throw new Error("That move is not legal across both boards.");
+    const checkmated = new Set();
     for (const view of this.views()) {
       let fen;
       if (selected.boards.includes(view.index)) {
         const move = view.board.moves({verbose: true}).find(candidate => notation(candidate) === uci);
         view.board.move(move);
+        if (view.board.isCheckmate()) {
+          checkmated.add(pairs[view.index][view.white ? 1 : 0]);
+        }
         fen = view.board.fen();
       } else {
         const [pieces, , rights, , half, full] = view.board.fen().split(" ");
@@ -95,6 +99,7 @@ export class LocalThreePlayerGame {
       }
       this.boards[view.index] = view.white ? fen : rotateFen(fen);
     }
+    this.active = this.active.filter(seat => !checkmated.has(seat));
     this.revision++;
     this.advance();
     while (this.active.length > 1 && !Object.keys(this.moves).length) {

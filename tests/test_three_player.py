@@ -2,7 +2,7 @@ import unittest
 
 import chess
 
-from chessbots.three_player import ThreePlayerGame
+from chessbots.three_player import ThreePlayerGame, player_view
 
 
 class ThreePlayerTest(unittest.TestCase):
@@ -53,3 +53,18 @@ class ThreePlayerTest(unittest.TestCase):
         self.assertEqual(result["turn"], 2)
         self.assertIsNone(result["winner"])
         self.assertEqual(set(result["moves"]), {"2"})
+
+    def test_checkmating_player_three_frees_player_two_to_move(self):
+        game = ThreePlayerGame()
+        mating_position = chess.Board("7k/8/5KQ1/8/8/8/8/8 w - - 0 1", chess960=True)
+        game.boards[2] = player_view(mating_position, white=False)
+        game._legal = game.legal_moves()
+
+        result = game.play(0, 2, "g6g7", 0)
+        self.assertEqual(result["active"], [0, 1])
+        self.assertEqual(result["turn"], 1)
+        self.assertEqual(set(result["moves"]), {"0"})
+
+        next_turn = game.play(1, 0, "e2e4", 1)
+        self.assertEqual(next_turn["turn"], 0)
+        self.assertEqual(next_turn["boards"][1], result["boards"][1])

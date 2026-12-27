@@ -21,7 +21,7 @@ export function roomCode() {
 
 export function roomInvite(code) {
   const url = new URL("./three-player.html", location.href);
-  url.searchParams.set("v", "local-js");
+  url.searchParams.set("v", "survivor-turn");
   url.hash = new URLSearchParams({room: code});
   return url.href;
 }
@@ -44,11 +44,16 @@ export function connectRoom({code, hosting, onWelcome, onState, onAction, onStat
     if (link?.open) link.send(message);
   }
 
+  function connectedPlayers(snapshot) {
+    return snapshot.active.filter(seat => seat === 0 || guests.has(seat)).length;
+  }
+
   function publish(snapshot) {
     if (!snapshot) return;
-    onState(visibleSnapshot(snapshot, 0), guests.size + 1);
+    const count = connectedPlayers(snapshot);
+    onState(visibleSnapshot(snapshot, 0), count);
     for (const [seat, link] of guests) {
-      send(link, {type: "state", snapshot: visibleSnapshot(snapshot, seat), count: guests.size + 1});
+      send(link, {type: "state", snapshot: visibleSnapshot(snapshot, seat), count});
     }
   }
 
@@ -70,7 +75,7 @@ export function connectRoom({code, hosting, onWelcome, onState, onAction, onStat
     });
     link.on("data", message => {
       if (guests.get(seat) !== link || closed || message?.type !== "action") return;
-      if (guests.size !== 2) {
+      if (!snapshot || connectedPlayers(snapshot) < snapshot.active.length) {
         send(link, {type: "error", message: "Waiting for players."});
         return;
       }

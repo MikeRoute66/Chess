@@ -1,5 +1,5 @@
 import { callRules } from "./rules-client.js";
-import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=local-js";
+import { connectRoom, readRoomCode, roomCode, roomInvite } from "./three-player-room.js?v=survivor-turn";
 
 const byId = id => document.getElementById(`three-${id}`);
 const status = byId("status");
@@ -64,11 +64,11 @@ function render() {
   if (!room?.snapshot) return;
   const game = room.snapshot;
   const seat = room.local ? game.turn : room.seat;
-  const waiting = !room.local && room.count < 3;
+  const waiting = !room.local && room.count < game.active.length;
   const canMove = !waiting && !room.pending && game.winner == null && seat === game.turn;
   const eliminated = [0, 1, 2].filter(index => !game.active.includes(index)).map(player);
   status.textContent = game.winner != null ? `${player(game.winner)} wins`
-    : waiting ? `Waiting for players (${room.count}/3)`
+    : waiting ? `Waiting for players (${room.count}/${game.active.length})`
     : `${player(game.turn)} to move${eliminated.length ? ` · ${eliminated.join(", ")} eliminated` : ""}`;
 
   boards.replaceChildren();
@@ -166,7 +166,9 @@ function select(board, square, legal) {
 }
 
 async function apply(room, seat, action) {
-  if (match !== room || (!room.local && room.count !== 3)) throw new Error("Waiting for players.");
+  if (match !== room || (!room.local && room.count < room.snapshot.active.length)) {
+    throw new Error("Waiting for players.");
+  }
   if (!action || !Number.isInteger(action.index) || typeof action.uci !== "string" ||
       action.uci.length > 5 || !Number.isInteger(action.revision)) throw new Error("Invalid move.");
   const snapshot = room.localRules
@@ -222,7 +224,7 @@ async function open({local = false, hosting = false, code = ""}) {
   if (!local && !hosting) showSession(room);
   try {
     if (local) {
-      const { LocalThreePlayerGame } = await import("./three-player-local.js");
+      const { LocalThreePlayerGame } = await import("./three-player-local.js?v=survivor-turn");
       room.localRules = new LocalThreePlayerGame();
     }
     const snapshot = local ? room.localRules.snapshot()
