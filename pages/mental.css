@@ -1,0 +1,31 @@
+.mental-shell {
+  width: min(calc(100% - 2rem), 32rem);
+  margin: clamp(1rem, 5vh, 3rem) auto;
+}
+
+.mental-diagram {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: .25rem;
+  margin: 1rem 0;
+  color: var(--muted);
+  font-size: .8rem;
+  text-align: center;
+}
+
+.mental-board {
+  aspect-ratio: 1;
+  border-radius: .5rem;
+  background: conic-gradient(
+    var(--board-dark) 25%, var(--board-light) 0 50%,
+    var(--board-dark) 0 75%, var(--board-light) 0
+  ) 0 0 / 25% 25%;
+}
+
+.mental-ranks, .mental-files { display: grid; align-items: center; }
+.mental-ranks { grid-template-rows: repeat(8, 1fr); }
+.mental-files { grid-column: 2; grid-template-columns: repeat(8, 1fr); }
+
+#mental-status { margin: 0 0 .55rem; }
+.mental-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
+.mental-controls input { flex: 1; min-width: 0; font-size: 1rem; }

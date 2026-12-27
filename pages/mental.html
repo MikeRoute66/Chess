@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-pages>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mental Chess | ChessBots</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./pages.css">
+  <link rel="stylesheet" href="./mental.css">
+  <script type="module" src="./mental.js"></script>
+</head>
+<body>
+  <main class="mental-shell">
+    <a class="site-switch" href="./index.html">ChessBots</a>
+    <h1>Mental Chess</h1>
+    <div class="mental-diagram" role="img" aria-label="Empty chessboard with White's side at the bottom">
+      <div class="mental-ranks" aria-hidden="true">
+        <span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span>
+      </div>
+      <div class="mental-board"></div>
+      <div class="mental-files" aria-hidden="true">
+        <span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span>
+      </div>
+    </div>
+    <form id="mental-form">
+      <p id="mental-status" role="status">Loading rules…</p>
+      <label for="mental-move">Move</label>
+      <div class="mental-controls">
+        <input id="mental-move" name="move" placeholder="e4, Nf3, or e2e4" autocomplete="off"
+          autocapitalize="none" spellcheck="false" enterkeyhint="go" maxlength="24" required disabled>
+        <button id="mental-play" type="submit" disabled>Play</button>
+        <button id="mental-restart" type="button" hidden>New game</button>
+      </div>
+    </form>
+    <noscript><p>Enable JavaScript to play.</p></noscript>
+  </main>
+</body>
+</html>

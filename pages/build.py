@@ -22,7 +22,8 @@ def build(hydrochess: Path | None = None) -> None:
     static = ROOT / "chessbots" / "static"
     for name in ("app.js", "styles.css"):
         shutil.copy2(static / name, OUTPUT / name)
-    shutil.copy2(ROOT / "pages" / "index.html", OUTPUT / "index.html")
+    for name in ("index.html", "mental.html", "mental.js", "mental.css"):
+        shutil.copy2(ROOT / "pages" / name, OUTPUT / name)
     peerjs = "https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"
     download(peerjs, OUTPUT / "peerjs-1.5.5.min.js")
     download("https://unpkg.com/peerjs@1.5.5/LICENSE", OUTPUT / "peerjs-license.txt")
